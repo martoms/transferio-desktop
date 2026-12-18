@@ -128,28 +128,45 @@ try
         {
             byte[] sample=new byte[1024*1024+79]; for(int i=0;i<sample.Length;i++)sample[i]=(byte)(i%251);
             await page.Locator("#filesTab").ClickAsync();
-            // Split upload at the real network boundary after the PC has accepted the first block.
-            var firstSaved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var allowDrop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            int interrupted=0;
-            await phone.RouteAsync("**/api/files/*/chunk?offset=0",async route=>{
-                if(Interlocked.Exchange(ref interrupted,1)!=0){await route.ContinueAsync();return;}
-                try { var result=await route.FetchAsync(); Require(result.Status==200); firstSaved.TrySetResult();
-                      await allowDrop.Task.WaitAsync(TimeSpan.FromSeconds(10)); await route.AbortAsync(); }
-                catch { firstSaved.TrySetException(new InvalidOperationException("Fixture interrupted chunk failed.")); }
+            // Let Edge send the first block, including its real TLS policy. Drop only the next block
+            // and hold the interruption until a fresh page has seen the authenticated saved offset.
+            const int firstBlockSize = 1024 * 1024;
+            var secondChunk = new System.Text.RegularExpressions.Regex(
+                "^" + System.Text.RegularExpressions.Regex.Escape(origin) + @"/api/files/[^/]+/chunk\?offset=1048576$");
+            int interruptionSeen = 0;
+            await phone.RouteAsync(secondChunk, async route =>
+            {
+                Interlocked.Exchange(ref interruptionSeen, 1);
+                await route.AbortAsync();
             });
-            await page.Locator("#files").SetInputFilesAsync(new FilePayload { Name="fixture-upload.bin",MimeType="application/octet-stream",Buffer=sample });
-            await WaitUntil(()=>server.Transfers.GetSnapshot().Any(x=>x.Name=="fixture-upload.bin"&&x.State=="Offered"));
-            var inbound=server.Transfers.GetSnapshot().Single(x=>x.Name=="fixture-upload.bin");
-            Require(await server.Transfers.AcceptFromPhoneAsync(inbound.Id,directory));
-            try{await firstSaved.Task.WaitAsync(TimeSpan.FromSeconds(12));}
-            finally{allowDrop.TrySetResult();}
-            await page.ReloadAsync(new(){ WaitUntil=WaitUntilState.DOMContentLoaded });
-            await page.Locator("#chat").WaitForAsync(new(){State=WaitForSelectorState.Visible});
+            await page.Locator("#files").SetInputFilesAsync(new FilePayload
+                { Name = "fixture-upload.bin", MimeType = "application/octet-stream", Buffer = sample });
+            await WaitUntil(() => server.Transfers.GetSnapshot().Any(x => x.Name == "fixture-upload.bin" && x.State == "Offered"));
+            var inbound = server.Transfers.GetSnapshot().Single(x => x.Name == "fixture-upload.bin");
+            Pass(stage);
+
+            stage = Begin("desktop reserves the safe destination and accepts fixture upload");
+            Require(await server.Transfers.AcceptFromPhoneAsync(inbound.Id, directory));
+            Pass(stage);
+
+            stage = Begin("real Edge commits exactly one MiB before the next block is interrupted");
+            await WaitUntil(() => server.Transfers.GetSnapshot().Any(x =>
+                x.Id == inbound.Id && x.State == "Accepted" && x.Offset == firstBlockSize));
+            await WaitUntil(() => Volatile.Read(ref interruptionSeen) != 0);
+            Pass(stage);
+
+            stage = Begin("fresh page sees paused transfer and reselects the same source");
+            await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await page.Locator("#chat").WaitForAsync(new() { State = WaitForSelectorState.Visible });
             await page.GetByText("If recovery does not resume, choose the same file again. Its contents must match.").WaitForAsync();
-            await page.Locator("#files").SetInputFilesAsync(new FilePayload { Name="fixture-upload.bin",MimeType="application/octet-stream",Buffer=sample });
-            await WaitUntil(()=>server.Transfers.GetSnapshot().Any(x=>x.Id==inbound.Id&&x.State=="Complete"));
-            Require(File.ReadAllBytes(Path.Combine(directory,"fixture-upload.bin")).SequenceEqual(sample));
+            await phone.UnrouteAsync(secondChunk);
+            await page.Locator("#files").SetInputFilesAsync(new FilePayload
+                { Name = "fixture-upload.bin", MimeType = "application/octet-stream", Buffer = sample });
+            Pass(stage);
+
+            stage = Begin("verified source resumes original transfer and saves identical bytes");
+            await WaitUntil(() => server.Transfers.GetSnapshot().Any(x => x.Id == inbound.Id && x.State == "Complete"));
+            Require(File.ReadAllBytes(Path.Combine(directory, "fixture-upload.bin")).SequenceEqual(sample));
             Pass(stage);
 
             stage=Begin("manual browser decision survives auto-accept toggle and download contains exact bytes");
