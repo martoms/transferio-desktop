@@ -27,7 +27,10 @@ public partial class HistoryWindow : Window
 
     private static readonly HashSet<string> PlainTextTypes = new(StringComparer.OrdinalIgnoreCase)
         { ".txt", ".csv", ".tsv", ".json", ".log", ".md", ".xml", ".yaml", ".yml" };
-    private bool busy, historyLoadFailed, closed;
+    private bool busy, historyLoadFailed, closed, showPrivateContent = true;
+    private IReadOnlyList<HistoryEntry> loadedEntries = Array.Empty<HistoryEntry>();
+    private int newArrivals;
+    private EntryKind? firstArrival;
     private MediaPlayer? audio;
     private MediaSource? audioSource;
     private InMemoryRandomAccessStream? audioBuffer;
@@ -40,6 +43,54 @@ public partial class HistoryWindow : Window
         Closed += (_, _) => { closed = true; CloseAudio(); };
     }
 
+    internal void PreparePrivateArrivalView(EntryKind kind)
+    {
+        showPrivateContent = false;
+        firstArrival = kind;
+        CategoryTabs.SelectedIndex = kind == EntryKind.File ? 2 : 1;
+        RevealContents.Visibility = Visibility.Visible;
+        AnnounceNewArrival(kind);
+        Feedback.Text = "File names, text and previews are hidden until you choose Show saved contents.";
+    }
+
+    internal void ShowSavedContents()
+    {
+        if (showPrivateContent) return;
+        showPrivateContent = true;
+        if (newArrivals == 0) ArrivalStatus.Text = !showPrivateContent && firstArrival is { } arrival ? (arrival == EntryKind.File ? "A new file was saved." : "A new text was received.") : "";
+        RevealContents.Visibility = Visibility.Collapsed;
+        ApplyCategory(preserveSelection: false);
+        Feedback.Text = "History is readable by your Windows account. Removing history never deletes saved files.";
+    }
+
+    internal void AnnounceNewArrival(EntryKind kind)
+    {
+        newArrivals = Math.Min(newArrivals + 1, 100);
+        ArrivalStatus.Text = newArrivals == 1
+            ? (kind == EntryKind.File ? "New file saved. Refresh to see the latest history." : "New text received. Refresh to see the latest history.")
+            : $"{newArrivals} new arrivals. Refresh to see the latest history.";
+    }
+
+    private void RevealContents_Click(object sender, RoutedEventArgs e) => ShowSavedContents();
+
+    private void Category_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (Entries is not null && ReferenceEquals(e.Source, CategoryTabs))
+            ApplyCategory(preserveSelection: false);
+    }
+
+    private void ApplyCategory(bool preserveSelection)
+    {
+        Guid? selectedId = preserveSelection ? Selected?.Entry.Id : null;
+        EntryKind? category = CategoryTabs.SelectedIndex switch { 1 => EntryKind.Text, 2 => EntryKind.File, _ => null };
+        var rows = showPrivateContent
+            ? loadedEntries.Where(entry => category is null || entry.Kind == category.Value).Select(entry => new Row(entry)).ToArray()
+            : Array.Empty<Row>();
+        Entries.ItemsSource = rows;
+        Entries.SelectedItem = rows.FirstOrDefault(row => row.Entry.Id == selectedId);
+        UpdateActions();
+    }
+
     private async Task Use(Func<Task> action, string failure)
     {
         if (busy) return;
@@ -50,13 +101,15 @@ public partial class HistoryWindow : Window
 
     private async Task LoadEntries()
     {
-        var selectedId = Selected?.Entry.Id;
+        int arrivalsWhenStarted = newArrivals;
         IReadOnlyList<HistoryEntry> entries;
         try { entries = await Task.Run(DesktopData.History.Load); historyLoadFailed = false; }
         catch { historyLoadFailed = true; throw; }
-        var rows = entries.Select(e => new Row(e)).ToArray();
-        Entries.ItemsSource = rows;
-        Entries.SelectedItem = rows.FirstOrDefault(row => row.Entry.Id == selectedId);
+        if (closed) return;
+        loadedEntries = entries;
+        ApplyCategory(preserveSelection: true);
+        newArrivals = Math.Max(0, newArrivals - arrivalsWhenStarted);
+        if (newArrivals == 0) ArrivalStatus.Text = !showPrivateContent && firstArrival is { } arrival ? (arrival == EntryKind.File ? "A new file was saved." : "A new text was received.") : "";
         int fileCount = entries.Count(e => e.Kind == EntryKind.File);
         Summary.Text = $"{entries.Count - fileCount:N0} texts  |  {fileCount:N0} files  |  Most recent 100 entries on this PC";
     }
@@ -84,7 +137,7 @@ public partial class HistoryWindow : Window
         if (RemoveItem is null) return;
         var entry = Selected?.Entry;
         RemoveItem.IsEnabled = !busy && entry is not null;
-        ClearItems.IsEnabled = !busy && (historyLoadFailed || Entries.Items.Count > 0);
+        ClearItems.IsEnabled = showPrivateContent && !busy && (historyLoadFailed || loadedEntries.Count > 0);
         RevealFile.IsEnabled = !busy && entry is { Kind: EntryKind.File, LocalPath: not null };
         string ext = NativeHistoryPreview.Extension(entry?.LocalPath);
         PreviewFile.IsEnabled = RevealFile.IsEnabled &&

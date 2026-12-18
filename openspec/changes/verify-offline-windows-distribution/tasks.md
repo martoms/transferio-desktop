@@ -1,6 +1,6 @@
 ## 1. Hosted package
 - [x] Smoke-test the extracted native workspace executable on a [hosted Windows run](https://github.com/martoms/transferio-desktop/actions/runs/50308262991); this is not a clean host without a .NET runtime.
-- [ ] Verify exact commit, ZIP and SHA-256 from the final manual Windows develop run and inspect archive safety.
+- [x] Verify exact commit, ZIP and SHA-256 from a manual Windows develop run and inspect archive safety. [Hosted packaging](https://github.com/martoms/transferio-desktop/actions/runs/50310415964).
 - [ ] Verify dependency notices, no secrets or graph contents, and normal OS security behavior.
 
 ## 2. Physical validation

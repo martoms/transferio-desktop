@@ -108,17 +108,38 @@ try
         Require(Volatile.Read(ref externalPageRequests) == 0);
         Pass(stage);
 
-        stage = Begin("private draft survives tab switching, but reload never restores plaintext from the LAN origin");
-        await page.GetByLabel("Message to PC").FillAsync("unsent fixture draft");
-        await page.Locator("#filesTab").ClickAsync(); await page.Locator("#textTab").ClickAsync();
-        Require(await page.GetByLabel("Message to PC").InputValueAsync()=="unsent fixture draft");
-        await page.ReloadAsync(new() { WaitUntil=WaitUntilState.DOMContentLoaded });
-        await page.Locator("#chat").WaitForAsync(new() { State=WaitForSelectorState.Visible });
+        stage = Begin("an authenticated tab only stores encrypted draft bytes and restores them without sending");
+        const string sampleDraft = "Unsent synthetic draft 123.";
+        const string draftSlot = "transferio.draft.v1";
+        int messagesBeforeDraft = server.GetSnapshot().Messages.Count;
+        var draft = page.GetByLabel("Message to PC");
+        var draftKeyResponse = await page.RunAndWaitForResponseAsync(
+            () => draft.FillAsync(sampleDraft), r => r.Url == origin + "/api/draft-key" && r.Request.Method == "GET");
+        Require(draftKeyResponse.Status == 200);
+        using (var draftKeyBody = JsonDocument.Parse(await draftKeyResponse.BodyAsync()))
+        {
+            string fixtureDraftKey = draftKeyBody.RootElement.GetProperty("key").GetString() ?? "";
+            Require(Convert.FromBase64String(fixtureDraftKey).Length == 32);
+            await page.WaitForFunctionAsync("slot => sessionStorage.getItem(slot) !== null", draftSlot);
+            Require(await page.EvaluateAsync<bool>(
+                "([slot,draft,key]) => { const values = JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]); " +
+                "return Object.keys(sessionStorage).length===1 && Object.keys(sessionStorage)[0]===slot " +
+                "&& Object.keys(localStorage).every(k => k==='transferio.theme') && !values.includes(draft) && !values.includes(key); }",
+                new[] { draftSlot, sampleDraft, fixtureDraftKey }));
+        }
+        string encryptedFixtureDraft = await page.EvaluateAsync<string>("slot => sessionStorage.getItem(slot)", draftSlot);
+        await page.Locator("#filesTab").ClickAsync();
         await page.Locator("#textTab").ClickAsync();
-        Require(await page.GetByLabel("Message to PC").InputValueAsync()=="");
-        Require(await page.EvaluateAsync<bool>("sessionStorage.length === 0 && Object.keys(localStorage).every(k => k === 'transferio.theme')"));
+        Require(await draft.InputValueAsync() == sampleDraft);
+        await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.Locator("#chat").WaitForAsync(new() { State = WaitForSelectorState.Visible });
+        await page.Locator("#textTab").ClickAsync();
+        await page.WaitForFunctionAsync("text => document.querySelector('#draft').value===text", sampleDraft);
+        Require(server.GetSnapshot().Messages.Count == messagesBeforeDraft);
+        await draft.FillAsync(string.Empty);
+        Require(await page.EvaluateAsync<bool>("slot => sessionStorage.getItem(slot) === null", draftSlot));
         await page.Locator("#theme").SelectOptionAsync("dark");
-        Require(await page.Locator("html").GetAttributeAsync("data-theme")=="dark");
+        Require(await page.Locator("html").GetAttributeAsync("data-theme") == "dark");
         Pass(stage);
 
         stage = Begin("manual browser invitation accepts only the current opted-in code on trusted HTTPS");
@@ -176,6 +197,17 @@ try
             Require(manualServer.ConfirmDesktop(comparison));
             await entryPage.Locator("#chat").WaitForAsync(new() { State = WaitForSelectorState.Visible });
             Require(Volatile.Read(ref manualExternal) == 0);
+            Pass(stage);
+            stage = Begin("another verified pairing cannot restore ciphertext from the previous PC session");
+            // Plant only the old ciphertext, as if the private origin were reassigned on the LAN.
+            await entryPage.EvaluateAsync<object>("([slot,record]) => sessionStorage.setItem(slot,record)",
+                new[] { draftSlot, encryptedFixtureDraft });
+            await entryPage.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await entryPage.Locator("#chat").WaitForAsync(new() { State = WaitForSelectorState.Visible });
+            await entryPage.WaitForFunctionAsync("slot => sessionStorage.getItem(slot) === null", draftSlot);
+            await entryPage.Locator("#textTab").ClickAsync();
+            Require(await entryPage.GetByLabel("Message to PC").InputValueAsync() == "");
+            Require(manualServer.GetSnapshot().Messages.Count == 0 && Volatile.Read(ref manualExternal) == 0);
             Pass(stage);
         }
 

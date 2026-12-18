@@ -10,7 +10,7 @@ let auto=false, switching=false, rows=[], historyKind="file", lastFiles="", last
 const sources=new Map(), downloads=new Set(), failures=new Map(), byteProgress=new Map(), renders=new Map();
 const wait = n => new Promise(r=>setTimeout(r,n));
 const say = t => { $("notice").textContent=t; };
-// Private content stays in memory; an IP address (even a trusted one) may later belong to a different PC.
+// File/history/pending data stay in memory. Only an unsent draft may recover via ciphertext for this verified PC session.
 const store = () => {};
 const bytes = n => n<1024 ? n+" B" : n<block ? (n/1024).toFixed(1)+" KiB" : (n/block).toFixed(1)+" MiB";
 function pref(key,fallback){try{return localStorage.getItem("transferio."+key) ?? fallback;}catch{return fallback;}}
@@ -18,7 +18,7 @@ function setPref(key,value){try{localStorage.setItem("transferio."+key,value);}c
 function applyTheme(t){if(!["light","dark","system"].includes(t))t="system";document.documentElement.dataset.theme=t;$("theme").value=t;}
 applyTheme(pref("theme","system"));$("theme").onchange=()=>{applyTheme($("theme").value);setPref("theme",$("theme").value);};
 $("auto").checked=false;
-msg.value=data.draft||"";msg.oninput=()=>{data.draft=msg.value;store();};msg.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==="Enter"&&!e.isComposing){e.preventDefault();$("send").click();}};
+msg.value=data.draft||"";msg.oninput=()=>{data.draft=msg.value;draftRevision++;removeDraftCipher();if(draftKey)void saveDraft(draftKey,generation,draftRevision);else void recoverDraft();};msg.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==="Enter"&&!e.isComposing){e.preventDefault();$("send").click();}};
 function node(tag, val, cls){const e=document.createElement(tag);if(val!=null)e.textContent=val;if(cls)e.className=cls;return e;}
 function button(label,action){const b=node("button",label);b.type="button";b.onclick=()=>Promise.resolve(action()).catch(()=>say("That action did not complete. Try again."));return b;}
 function openHistory(kind){if(!$("history").open){historyKind=kind;$("history").open=true;}}
@@ -38,6 +38,53 @@ async function req(path, body, opt={}) {
   return fetch(path,args);
 }
 async function act(path,body={}){const r=await req(path,body);if(!r.ok)throw Error("refused");return r;}
+const draftSlot="transferio.draft.v1", draftContext=new TextEncoder().encode("Transferio browser draft v1");
+const maxDraft=8000, maxDraftEnvelope=65000;
+let draftKey=null, draftLoading=false, draftRevision=0;
+function readDraftCipher(){try{return sessionStorage.getItem(draftSlot);}catch{return null;}}
+function removeDraftCipher(){try{sessionStorage.removeItem(draftSlot);}catch{/* storage unavailable */}}
+function abandonDraft(){draftRevision++;draftKey=null;removeDraftCipher();}
+function asBase64(bytes){let text="";for(const byte of bytes)text+=String.fromCharCode(byte);return btoa(text);}
+function fromBase64(text){return Uint8Array.from(atob(text),ch=>ch.charCodeAt(0));}
+function stillDraft(key,epoch,revision){return active&&!stopped&&key===draftKey&&epoch===generation&&revision===draftRevision&&!data.pending;}
+async function saveDraft(key,epoch,revision){
+ const value=data.draft;
+ if(!stillDraft(key,epoch,revision)||!value||value.length>maxDraft)return;
+ try{
+   const nonce=crypto.getRandomValues(new Uint8Array(12));
+   const encrypted=await crypto.subtle.encrypt({name:"AES-GCM",iv:nonce,additionalData:draftContext},key,new TextEncoder().encode(JSON.stringify(value)));
+   if(stillDraft(key,epoch,revision))sessionStorage.setItem(draftSlot,JSON.stringify({n:asBase64(nonce),c:asBase64(new Uint8Array(encrypted))}));
+ }catch{/* Unsupported or blocked browsers can still keep a draft in memory. */}
+}
+async function recoverDraft(){
+ if(draftKey||draftLoading||!active||stopped||!globalThis.crypto?.subtle)return;
+ const stored=readDraftCipher();if(stored===null&&!data.draft)return;
+ const epoch=generation, revision=draftRevision;draftLoading=true;
+ try{
+   const response=await req("/api/draft-key",undefined,{headers:{"X-Transferio":"1"}});if(!response.ok)return;
+   const payload=await response.json();
+   if(epoch!==generation||!active||stopped||typeof payload.key!=="string"||payload.key.length!==44)return;
+   const raw=fromBase64(payload.key);payload.key="";
+   let key;
+   try{if(raw.byteLength!==32)return;key=await crypto.subtle.importKey("raw",raw,"AES-GCM",false,["encrypt","decrypt"]);}
+   finally{raw.fill(0);}
+   if(epoch!==generation||!active||stopped)return;
+   draftKey=key;
+   if(stored===null||revision!==draftRevision||data.draft||data.pending){void saveDraft(key,epoch,draftRevision);return;}
+   try{
+     if(stored.length>maxDraftEnvelope)throw Error();
+     const envelope=JSON.parse(stored);
+     if(typeof envelope.n!=="string"||envelope.n.length!==16||typeof envelope.c!=="string")throw Error();
+     const nonce=fromBase64(envelope.n), ciphertext=fromBase64(envelope.c);
+     if(nonce.length!==12||ciphertext.length<16)throw Error();
+     const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:nonce,additionalData:draftContext},key,ciphertext);
+     const value=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(plain));
+     if(typeof value!=="string"||value.length>maxDraft)throw Error();
+     if(stillDraft(key,epoch,revision)&&!data.draft)msg.value=data.draft=value;
+   }catch{if(stillDraft(key,epoch,revision))removeDraftCipher();}
+ }catch{/* Retry key fetch on a later authenticated poll; do not upload the draft. */}
+ finally{draftLoading=false;}
+}
 function endpoint(id,op){return "/api/files/"+encodeURIComponent(id)+"/"+op;}
 function item(x, arrived=false){
  if(data.hidden.includes(x.id))return;
@@ -65,7 +112,7 @@ async function preview(e){
  else if(v.tagName==="IMG")v.alt=e.name;else v.controls=true;
  showViewer(e.name,v);previewUrl=URL.createObjectURL(new Blob([b],{type}));v.src=previewUrl;
 }
-function downloadLink(href,name){const a=node("a","Download "+name);a.href=href;a.download=name;a.rel="noreferrer";return a;}
+function downloadLink(href,name){const a=node("a","Download "+name);a.href=href;a.download=name;a.rel="noopener noreferrer";return a;}
 function downloadBlob(b,name){const url=URL.createObjectURL(new Blob([b],{type:"application/octet-stream"}));const a=downloadLink(url,name);document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),15000);}
 function renderHistory(){
  const entries=data.entries;const key=JSON.stringify([historyKind,entries,active]);
@@ -94,7 +141,7 @@ function displayMessages(messages){
 }
 async function sendText(){
  if(!active||sending)return;const text=msg.value;
- if(!data.pending){if(!text.trim()||text.length>8000)return;data.pending={id:crypto.randomUUID(),text};store();}
+ if(!data.pending){if(!text.trim()||text.length>maxDraft)return;draftRevision++;removeDraftCipher();data.pending={id:crypto.randomUUID(),text};store();}
  sending=true;$("send").disabled=true;msg.disabled=true;$("delivery").textContent="Pending…";
  try{const r=await req("/api/send",data.pending);if(r.status===409||r.status===413||r.status===400){data.pending=null;$("delivery").textContent="Not accepted. Check the message length and session limits.";return;}
  if(!r.ok)throw Error();data.pending=null;msg.value=data.draft="";$("delivery").textContent="Sent to PC. Delivery appears in history when the desktop reads it.";}
@@ -251,6 +298,7 @@ $("auto").onchange=async()=>{
  finally{$("auto").checked=auto;$("auto").disabled=false;switching=false;}
 };
 function showManual(){
+ abandonDraft();
  waitingForManual=true;manual.hidden=false;$("reset").hidden=true;
  $("status").textContent="No active pairing. Use an invitation from your PC.";
 }
@@ -272,14 +320,14 @@ $("manualForm").onsubmit=async e=>{
    manualSubmit.disabled=manualCode.disabled=false;if(waitingForManual)manualCode.focus();
  }
 };
-function disconnected(message){hideManual();active=false;generation++;for(const c of receiveControllers.values())c.abort();stopped=true;data.ended=true;store();$("status").textContent=message;$("verify").hidden=chat.hidden=true;$("disconnect").hidden=true;$("code").textContent="";$("messages").replaceChildren();$("transfers").replaceChildren();rows=[];sources.clear();renderHistory();}
+function disconnected(message){hideManual();abandonDraft();msg.value=data.draft="";active=false;generation++;for(const c of receiveControllers.values())c.abort();stopped=true;data.ended=true;store();$("status").textContent=message;$("verify").hidden=chat.hidden=true;$("disconnect").hidden=true;$("code").textContent="";$("messages").replaceChildren();$("transfers").replaceChildren();rows=[];sources.clear();renderHistory();}
 async function poll(){
  if(stopped||polling||waitingForManual||!alive)return;polling=true;const epoch=generation;
  try{
  const r=await req("/api/state");if(epoch!==generation||stopped)return;if(r.status===401&&mayEnterManually){showManual();return;}if(r.status===401||r.status===503){disconnected("Session ended. Ask the PC for a new invitation.");return;}if(!r.ok)throw Error();
  const s=await r.json();if(epoch!==generation||stopped)return;mayEnterManually=false;active=s.phase==="Ready";$("verify").hidden=s.phase!=="Verify";chat.hidden=!active;$("disconnect").hidden=!(active||s.phase==="Verify");
  if(s.phase==="Verify"){code=s.code;$("code").textContent=code;$("status").textContent=confirmed?"Waiting for confirmation on your PC.":"Compare the digits on both screens.";}
- else if(active){$("status").textContent="Connected to your verified PC.";$("code").textContent="";displayMessages(s.messages);renderHistory();
+ else if(active){$("status").textContent="Connected to your verified PC.";$("code").textContent="";void recoverDraft();displayMessages(s.messages);renderHistory();
   const ids=s.messages.filter(m=>m.sender==="PC"&&!m.delivered).map(m=>m.id);if(ids.length)await act("/api/messages/ack",{ids});
   await fileState();renderHistory();
  }else disconnected("This invitation is no longer active.");
@@ -297,7 +345,7 @@ async function enter(){
  if(!isSecureContext||location.protocol!=="https:"){disconnected("Use trusted HTTPS. Never continue through a certificate warning.");return;}
  const token=new URLSearchParams(location.hash.slice(1)).get("invite");mayEnterManually=!token;
  if(location.hash){try{history.replaceState(null,"","/");}catch{disconnected("Could not clear the invite. Scan a fresh one.");return;}}
- if(token){try{await act("/api/claim",{token});data.pending=null;data.meta={};data.decisions={};data.ended=false;data.draft=msg.value="";data.hidden=[];store();stopped=false;}
+ if(token){abandonDraft();try{await act("/api/claim",{token});data.pending=null;data.meta={};data.decisions={};data.ended=false;data.draft=msg.value="";data.hidden=[];store();stopped=false;}
  catch{disconnected("Invalid, expired or already used invitation. Ask the PC for a new one.");return;}}
  if(stopped){disconnected("Disconnected. Ask the PC for a new invitation.");return;}
  if(data.pending){$("send").textContent="Retry";msg.disabled=true;}

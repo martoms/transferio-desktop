@@ -1,5 +1,5 @@
 ## 1. Inspect and verify parity
-- [ ] Verify the follow-on opt-in typed code at the exact HTTPS address, pre-lookup throttle, equivalent bad-code refusal, two-party approval and preserved already-approved session.
+- [x] Verify the opt-in typed code at the exact HTTPS address, pre-lookup throttle, equivalent bad-code refusal, two-party approval and preserved already-approved session. [Hosted checks](https://github.com/martoms/transferio-desktop/actions/runs/50310415964).
 - [ ] Compare expiry/extension, copy and manual invitation UX to the pinned web scenarios.
 - [x] Exercise bundled browser privacy fixture and hosted authenticated file recovery. [Browser fixture](https://github.com/martoms/transferio-desktop/actions/runs/50308239569); [refreshed file/reselection journey](https://github.com/martoms/transferio-desktop/actions/runs/50308701260).
 - [ ] Verify text retry, drafts, duplicate receipt, reconnect or explicit failure, start-over confirmation and the fixed browser limits.

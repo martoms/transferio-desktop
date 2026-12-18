@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
 using Transferio.Pairing;
 
 static void Check(bool passes, string test)
@@ -318,6 +319,77 @@ for (int i = 0; i < 4; i++)
 activeTime.AdvanceElapsed(TimeSpan.FromMinutes(4));
 Check(boundedSession.DesktopSnapshot().Phase == "Expired" && !boundedSession.KeepActive(credential),
     "one-hour monotonic hard expiry survives wall-clock rollback and repeated authenticated activity");
+static async Task<HttpResponseMessage> RequestDraftKey(HttpClient phone, Uri path)
+{
+    using var request = new HttpRequestMessage(HttpMethod.Get, path);
+    request.Headers.Add("X-Transferio", "1");
+    return await phone.SendAsync(request);
+}
+
+static async Task<string> ReadDraftKey(HttpClient phone, Uri address)
+{
+    using var response = await RequestDraftKey(phone, new Uri(address, "/api/draft-key"));
+    Check(response.IsSuccessStatusCode && response.Headers.CacheControl?.NoStore == true,
+        "verified browser receives key with no-store");
+    using var json = JsonDocument.Parse(await response.Content.ReadAsStreamAsync());
+    var encoded = json.RootElement.GetProperty("key").GetString() ?? "";
+    var decoded = Convert.FromBase64String(encoded);
+    try { Check(decoded.Length == 32, "draft key is 256-bit standard padded Base64"); }
+    finally { CryptographicOperations.ZeroMemory(decoded); }
+    return encoded;
+}
+
+string firstDraftKey;
+using (var phone = NewClient(trustedRoot))
+{
+    await using (var first = await PairingServer.StartTestAsync(serverCert, _ => Task.FromResult(true), new TestClock()))
+    {
+        var origin = first.InvitationAddress;
+        var keyPath = new Uri(origin, "/api/draft-key");
+        using (var pre = await RequestDraftKey(phone, keyPath))
+            Check(pre.StatusCode == HttpStatusCode.Unauthorized, "draft key requires a verified cookie");
+        string token = first.InviteUri.Fragment["#invite=".Length..];
+        await ExpectStatus(phone, origin, "api/claim", new { token }, HttpStatusCode.NoContent, "draft-key fixture claims QR");
+        using (var claimedButUnverified = await RequestDraftKey(phone, keyPath))
+            Check(claimedButUnverified.StatusCode == HttpStatusCode.Unauthorized, "claim alone cannot get draft key");
+        var code = first.GetSnapshot().Code;
+        Check(code is not null && first.ConfirmDesktop(code), "PC confirms key fixture");
+        using (var oneConsent = await RequestDraftKey(phone, keyPath))
+            Check(oneConsent.StatusCode == HttpStatusCode.Unauthorized, "one-sided consent cannot get draft key");
+        await ExpectStatus(phone, origin, "api/confirm", new { code }, HttpStatusCode.NoContent, "phone confirms key fixture");
+        using (var bare = await phone.GetAsync(keyPath))
+            Check(bare.StatusCode == HttpStatusCode.Forbidden && (await bare.Content.ReadAsByteArrayAsync()).Length == 0,
+                "direct navigation cannot expose draft key even when paired");
+        firstDraftKey = await ReadDraftKey(phone, origin);
+        Check(await ReadDraftKey(phone, origin) == firstDraftKey, "draft key remains stable within the verified pairing");
+        using (var another = NewClient(trustedRoot))
+        using (var denied = await RequestDraftKey(another, keyPath))
+            Check(denied.StatusCode == HttpStatusCode.Unauthorized, "third device cannot get draft key");
+        var state = await phone.GetStringAsync(new Uri(origin, "/api/state"));
+        Check(!state.Contains(firstDraftKey, StringComparison.Ordinal) && !state.Contains("\"key\"", StringComparison.Ordinal),
+            "normal pairing snapshot omits the draft key");
+        await ExpectStatus(phone, origin, "api/disconnect", new { }, HttpStatusCode.NoContent, "draft-key fixture disconnects");
+        try
+        {
+            using var ended = await RequestDraftKey(phone, keyPath);
+            Check(ended.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.ServiceUnavailable, "disconnected cookie cannot retrieve draft key");
+        }
+        catch (HttpRequestException) { Console.WriteLine("PASS: disconnected listener cannot return draft key"); }
+    }
+
+    await using (var next = await PairingServer.StartTestAsync(serverCert, _ => Task.FromResult(true), new TestClock()))
+    {
+        var origin = next.InvitationAddress;
+        using (var stale = await RequestDraftKey(phone, new Uri(origin, "/api/draft-key")))
+            Check(stale.StatusCode == HttpStatusCode.Unauthorized, "a fresh pairing at the same IP denies the previous cookie");
+        string token = next.InviteUri.Fragment["#invite=".Length..];
+        await ExpectStatus(phone, origin, "api/claim", new { token }, HttpStatusCode.NoContent, "fresh draft fixture claims QR");
+        var code = next.GetSnapshot().Code;
+        Check(code is not null && next.ConfirmDesktop(code), "PC confirms fresh draft fixture");
+        await ExpectStatus(phone, origin, "api/confirm", new { code }, HttpStatusCode.NoContent, "phone confirms fresh draft fixture");
+        Check(await ReadDraftKey(phone, origin) != firstDraftKey, "recreated verified session rotates draft key at the same IP");
+    }
+}
 sealed class TestClock : TimeProvider
 {
     private long offset, elapsed;

@@ -171,6 +171,7 @@ public partial class BrowserPairingWindow : Window
         recordedText.Clear();
         observedTextEpochs.Clear();
         ResetManualControls();
+        ResetAutoHistory();
         ApplyAutoAccept();
         timer.Start();
     }, "Could not start secure pairing. Check the selected private adapter, the certificate validity and whether another session already uses the pairing port. Transferio does not change your firewall.");
@@ -183,6 +184,7 @@ public partial class BrowserPairingWindow : Window
         desktopConfirmed = false;
         ClearInvite();
         ResetManualControls();
+        ResetAutoHistory();
         Code.Clear();
         fileRows.Clear();
         Transcript.Clear();

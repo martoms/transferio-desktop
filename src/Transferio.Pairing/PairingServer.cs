@@ -202,6 +202,15 @@ public sealed class PairingServer : IAsyncDisposable
                     () => { session.KeepActive(credential); });
                 return;
             }
+            if (HttpMethods.IsGet(req.Method) && req.Path == "/api/draft-key")
+            {
+                var draftHeader = req.Headers["X-Transferio"];
+                if (draftHeader.Count != 1 || draftHeader[0] != "1") { resp.StatusCode = 403; return; }
+                var key = session.BrowserDraftKey(credential);
+                if (key is null) resp.StatusCode = 401;
+                else await resp.WriteAsJsonAsync(new { key }, ctx.RequestAborted);
+                return;
+            }
             if (HttpMethods.IsGet(req.Method) && req.Path == "/api/state")
             {
                 var snapshot = session.PhoneSnapshot(credential);
