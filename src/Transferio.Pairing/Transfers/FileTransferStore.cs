@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Transferio.Pairing.Transfers;
 
@@ -51,12 +53,12 @@ public sealed class FileTransferStore : IAsyncDisposable
         }
     }
 
-    private TransferEntry? Reserve(Guid id, string direction, string suppliedName, long size)
+    private TransferEntry? Reserve(Guid id, string direction, string suppliedName, long size, string? fingerprint = null)
     {
         if (!Active || id == Guid.Empty || entries.ContainsKey(id) || entries.Count >= MaxFiles ||
             suppliedName.Length is 0 or > 255 || size < 0 || size > MaxFileSize || reserved + size > MaxSessionBytes)
             return null;
-        var e = new TransferEntry(id, direction, suppliedName, SafeName(suppliedName), size, Path.Combine(directory, id.ToString("N") + ".part"));
+        var e = new TransferEntry(id, direction, suppliedName, SafeName(suppliedName), size, Path.Combine(directory, id.ToString("N") + ".part"), fingerprint);
         entries.Add(id, e);
         reserved += size;
         return e;
@@ -112,17 +114,19 @@ public sealed class FileTransferStore : IAsyncDisposable
         }
     }
 
-    internal async Task<FileTransferSnapshot?> OfferFromPhoneAsync(Guid id, string? name, long size, CancellationToken token)
+    internal async Task<FileTransferSnapshot?> OfferFromPhoneAsync(Guid id, string? name, long size, CancellationToken token, string? sourceFingerprint = null)
     {
-        if (name is null) return null;
+        if (name is null || (sourceFingerprint is not null &&
+            (sourceFingerprint.Length != 64 || sourceFingerprint.Any(c => c is not (>= '0' and <= '9') and not (>= 'a' and <= 'f')))))
+            return null;
         TransferEntry? e;
         string? destination;
         lock (gate)
         {
             if (!Active) return null;
             if (entries.TryGetValue(id, out var existing))
-                return existing.Direction == Incoming && existing.OriginalName == name && existing.Size == size ? existing.Snapshot() : null;
-            e = Reserve(id, Incoming, name, size);
+                return existing.Direction == Incoming && existing.OriginalName == name && existing.Size == size && existing.SourceFingerprint == sourceFingerprint ? existing.Snapshot() : null;
+            e = Reserve(id, Incoming, name, size, sourceFingerprint);
             destination = autoDestination;
         }
         if (e is null) return null;
@@ -275,8 +279,12 @@ public sealed class FileTransferStore : IAsyncDisposable
                     if (!e.SpoolOwned || LocalFilePath.Checked(e.Spool, directory: false) is null) throw new IOException("Spool changed.");
                     await using var input = File.OpenRead(e.Spool);
                     LocalFilePath.VerifyOpened(input, e.Spool);
-                    await CopyBytesAsync(input, target, e.Size, until.Token);
+                    if (e.SourceFingerprint is { } fingerprint)
+                        await CopyFingerprintedAsync(input, target, e.Size, fingerprint, until.Token);
+                    else await CopyBytesAsync(input, target, e.Size, until.Token);
                 }
+                else if (e.SourceFingerprint is { } emptyFingerprint && emptyFingerprint != Convert.ToHexStringLower(SHA256.HashData(Array.Empty<byte>())))
+                    throw new IOException("Source fingerprint changed.");
                 await target.FlushAsync(until.Token);
                 target.Flush(flushToDisk: true);
             }
@@ -366,6 +374,22 @@ public sealed class FileTransferStore : IAsyncDisposable
         }
     }
 
+    private static async Task CopyFingerprintedAsync(Stream input, Stream output, long size, string fingerprint, CancellationToken token)
+    {
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] block = new byte[MaxChunkSize];
+        while (size > 0)
+        {
+            int count = (int)Math.Min(size, block.Length);
+            await input.ReadExactlyAsync(block.AsMemory(0, count), token);
+            var blockHex = Convert.ToHexStringLower(SHA256.HashData(block.AsSpan(0, count)));
+            digest.AppendData(Encoding.ASCII.GetBytes(blockHex));
+            await output.WriteAsync(block.AsMemory(0, count), token);
+            size -= count;
+        }
+        if (Convert.ToHexStringLower(digest.GetHashAndReset()) != fingerprint) throw new IOException("Source fingerprint changed.");
+    }
+
     private static async Task CopyBytesAsync(Stream input, Stream output, long count, CancellationToken token, bool resumableInput = false)
     {
         byte[] buffer = new byte[65536];
@@ -413,8 +437,7 @@ public sealed class FileTransferStore : IAsyncDisposable
                 parent = LocalFilePath.CreateChildDirectory(parent, "Transferio");
                 parent = LocalFilePath.CreateChildDirectory(parent, "private-spool");
             }
-            if (Directory.Exists(directory) || File.Exists(directory)) throw new IOException("Spool already exists.");
-            LocalFilePath.CreateChildDirectory(parent, Path.GetFileName(directory));
+            LocalFilePath.CreateChildDirectory(parent, Path.GetFileName(directory), mustBeNew: true);
             spoolInitialized = true;
         }
     }

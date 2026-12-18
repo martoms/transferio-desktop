@@ -40,11 +40,23 @@ internal static class LocalFilePath
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return null; }
     }
 
-    internal static string CreateChildDirectory(string parent, string name)
+    internal static string CreateChildDirectory(string parent, string name, bool mustBeNew = false)
     {
         if (Checked(parent, directory: true) is not { } valid) throw new IOException("Unsafe directory.");
         var next = Path.Combine(valid, name);
-        Directory.CreateDirectory(next);
+        if (OperatingSystem.IsWindows())
+        {
+            // Call the one-component create directly. Avoid probing targets of a preexisting junction.
+            if (!CreateDirectoryW(next, IntPtr.Zero))
+            {
+                if (Marshal.GetLastWin32Error() != 183 || mustBeNew) throw new IOException("Cannot create an owned local directory.");
+            }
+        }
+        else
+        {
+            if (mustBeNew && (Directory.Exists(next) || File.Exists(next))) throw new IOException("Directory already exists.");
+            Directory.CreateDirectory(next);
+        }
         return Checked(next, directory: true) ?? throw new IOException("Unsafe directory.");
     }
 
@@ -62,6 +74,10 @@ internal static class LocalFilePath
     private static bool Ordinary(FileAttributes value, bool directory) =>
         (value & (FileAttributes.ReparsePoint | FileAttributes.Device)) == 0 &&
         ((value & FileAttributes.Directory) != 0) == directory;
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateDirectoryW(string path, IntPtr securityAttributes);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern uint QueryDosDeviceW(string name, [Out] char[] target, uint capacity);

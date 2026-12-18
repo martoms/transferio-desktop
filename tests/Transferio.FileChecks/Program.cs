@@ -98,6 +98,8 @@ try
     }
     byte[] bytes = [0, 255, 184, 11, 100, 24, 9];
     var id = Guid.NewGuid();
+    string fingerprint = Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(
+        Convert.ToHexStringLower(SHA256.HashData(bytes)))));
     await using (var store = new FileTransferStore(() => ready, fixture))
     {
         Check((await store.OfferFromPhoneAsync(id, "../sample.bin", bytes.Length, default)) is null,
@@ -107,7 +109,8 @@ try
             FileTransferStore.SafeName("..\\..\\file.txt").IndexOfAny(['/', '\\', ':']) == -1 &&
             !FileTransferStore.SafeName("name\u202e.exe").Contains('\u202e'),
             "names reject traversal, reserved device stems and bidi controls");
-        var offer = await store.OfferFromPhoneAsync(id, "../sample.bin", bytes.Length, default);
+        var offer = await store.OfferFromPhoneAsync(id, "../sample.bin", bytes.Length, default, fingerprint);
+        Check(offer?.SourceFingerprint == fingerprint, "verified peer can recover the accepted file fingerprint");
         Check(offer is { State: "Offered", Offset: 0 }, "new offer awaits explicit consent");
         Check(!await store.UploadAsync(id, 0, bytes.Length, new MemoryStream(bytes), default), "refuse upload before consent");
         Check(store.SetAutoAcceptFromPhone(destination) && store.Find(id)?.State == "Offered", "autoaccept is prospective only");
@@ -134,12 +137,27 @@ try
             Check(mark.Contains("ZoneId=3", StringComparison.Ordinal), "NTFS passes Mark of the Web through final rename");
         }
         Check(await store.FinishUploadAsync(id, default), "complete-save retry is idempotent");
-        Check((await store.OfferFromPhoneAsync(id, "../sample.bin", bytes.Length, default))?.SavedPath == saved!.SavedPath &&
-            await store.OfferFromPhoneAsync(id, "different.bin", bytes.Length, default) is null, "duplicate intent stays immutable");
+        Check((await store.OfferFromPhoneAsync(id, "../sample.bin", bytes.Length, default, fingerprint))?.SavedPath == saved!.SavedPath &&
+            await store.OfferFromPhoneAsync(id, "different.bin", bytes.Length, default, fingerprint) is null &&
+            await store.OfferFromPhoneAsync(id, "../sample.bin", bytes.Length, default, new string('0', 64)) is null,
+            "duplicate intent preserves metadata and fingerprint");
         Check(store.SetAutoAcceptFromPhone(null), "disable autoaccept");
         var cancelled = await store.OfferFromPhoneAsync(Guid.NewGuid(), "cancelled.bin", 4, default);
         Check(cancelled is not null && store.Cancel(cancelled.Id) && store.Find(cancelled.Id)?.State == "Cancelled" &&
             !await store.AcceptFromPhoneAsync(cancelled.Id, destination), "cancelled file never commits");
+        var wrong = await store.OfferFromPhoneAsync(Guid.NewGuid(), "wrong.bin", bytes.Length, default, new string('0', 64));
+        Check(wrong is not null && await store.AcceptFromPhoneAsync(wrong.Id, destination) &&
+            !await store.UploadAsync(wrong.Id, 0, bytes.Length, new MemoryStream(bytes), default) &&
+            store.Find(wrong.Id)?.State == "Failed" && !File.Exists(Path.Combine(destination, "wrong.bin")),
+            "fingerprint mismatch cannot commit a final file");
+        var vanished = Path.Combine(fixture, "vanished");
+        Directory.CreateDirectory(vanished);
+        var broken = await store.OfferFromPhoneAsync(Guid.NewGuid(), "never-saved.bin", bytes.Length, default);
+        Check(broken is not null && await store.AcceptFromPhoneAsync(broken.Id, vanished), "can select a valid present destination");
+        Directory.Delete(vanished);
+        Check(!await store.UploadAsync(broken!.Id, 0, bytes.Length, new MemoryStream(bytes), default) &&
+            store.Find(broken.Id)?.State == "Failed" && !Directory.Exists(vanished) && File.Exists(existingName),
+            "missing destination fails without writing or replacing a saved file");
         var large = await store.OfferFromPhoneAsync(Guid.NewGuid(), "large.bin", FileTransferStore.MaxFileSize, default);
         Check(large is { State: "Offered" } &&
             await store.OfferFromPhoneAsync(Guid.NewGuid(), "too-large.bin", FileTransferStore.MaxFileSize + 1, default) is null &&

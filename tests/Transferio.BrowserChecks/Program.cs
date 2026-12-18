@@ -108,12 +108,15 @@ try
         Require(Volatile.Read(ref externalPageRequests) == 0);
         Pass(stage);
 
-        stage = Begin("tab keeps draft after reload; message receipts and history remain distinct");
+        stage = Begin("private draft survives tab switching, but reload never restores plaintext from the LAN origin");
         await page.GetByLabel("Message to PC").FillAsync("unsent fixture draft");
+        await page.Locator("#filesTab").ClickAsync(); await page.Locator("#textTab").ClickAsync();
+        Require(await page.GetByLabel("Message to PC").InputValueAsync()=="unsent fixture draft");
         await page.ReloadAsync(new() { WaitUntil=WaitUntilState.DOMContentLoaded });
         await page.Locator("#chat").WaitForAsync(new() { State=WaitForSelectorState.Visible });
         await page.Locator("#textTab").ClickAsync();
-        Require(await page.GetByLabel("Message to PC").InputValueAsync()=="unsent fixture draft");
+        Require(await page.GetByLabel("Message to PC").InputValueAsync()=="");
+        Require(await page.EvaluateAsync<bool>("sessionStorage.length === 0 && Object.keys(localStorage).every(k => k === 'transferio.theme')"));
         await page.Locator("#theme").SelectOptionAsync("dark");
         Require(await page.Locator("html").GetAttributeAsync("data-theme")=="dark");
         Pass(stage);
@@ -143,13 +146,14 @@ try
             finally{allowDrop.TrySetResult();}
             await page.ReloadAsync(new(){ WaitUntil=WaitUntilState.DOMContentLoaded });
             await page.Locator("#chat").WaitForAsync(new(){State=WaitForSelectorState.Visible});
+            await page.GetByText("If recovery does not resume, choose the same file again. Its contents must match.").WaitForAsync();
+            await page.Locator("#files").SetInputFilesAsync(new FilePayload { Name="fixture-upload.bin",MimeType="application/octet-stream",Buffer=sample });
             await WaitUntil(()=>server.Transfers.GetSnapshot().Any(x=>x.Id==inbound.Id&&x.State=="Complete"));
             Require(File.ReadAllBytes(Path.Combine(directory,"fixture-upload.bin")).SequenceEqual(sample));
             Pass(stage);
 
             stage=Begin("manual browser decision survives auto-accept toggle and download contains exact bytes");
-            await page.Locator("#auto").UncheckAsync();
-            await page.GetByText("New files will wait for your decision.",new(){Exact=true}).WaitForAsync();
+            Require(!await page.Locator("#auto").IsCheckedAsync());
             string source=Path.Combine(directory,"pc-source.txt");
             byte[] reply=System.Text.Encoding.UTF8.GetBytes("Only fixture text.");
             await File.WriteAllBytesAsync(source,reply);

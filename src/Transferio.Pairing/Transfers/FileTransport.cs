@@ -77,7 +77,7 @@ internal static class FileTransport
             try { offer = await request.ReadFromJsonAsync<FileOffer>(deadline.Token); }
             catch (JsonException) { offer = null; }
             catch (OperationCanceledException) { offer = null; }
-            FileTransferSnapshot? snapshot = offer is null ? null : await files.OfferFromPhoneAsync(offer.Id, offer.Name, offer.Size, deadline.Token);
+            FileTransferSnapshot? snapshot = offer is null ? null : await files.OfferFromPhoneAsync(offer.Id, offer.Name, offer.Size, deadline.Token, offer.SourceFingerprint);
             if (snapshot is null) response.StatusCode = 409;
             else await response.WriteAsJsonAsync(snapshot, ctx.RequestAborted);
             return;
@@ -94,5 +94,5 @@ internal static class FileTransport
         response.StatusCode = accepted ? 204 : 409;
     }
 
-    private sealed record FileOffer(Guid Id, string? Name, long Size);
+    private sealed record FileOffer(Guid Id, string? Name, long Size, string? SourceFingerprint);
 }

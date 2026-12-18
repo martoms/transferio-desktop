@@ -64,7 +64,7 @@ async function preview(e){
  showViewer(e.name,v);previewUrl=URL.createObjectURL(new Blob([b],{type}));v.src=previewUrl;
 }
 function downloadLink(href,name){const a=node("a","Download "+name);a.href=href;a.download=name;a.rel="noreferrer";return a;}
-function downloadBlob(b,name){const url=URL.createObjectURL(new Blob([b],{type:"application/octet-stream"}));const a=downloadLink(url,name);document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+function downloadBlob(b,name){const url=URL.createObjectURL(new Blob([b],{type:"application/octet-stream"}));const a=downloadLink(url,name);document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),15000);}
 function renderHistory(){
  const entries=data.entries;const key=JSON.stringify([historyKind,entries,active]);
  if(key===lastHistory)return;lastHistory=key;
@@ -107,6 +107,7 @@ async function signatures(f){
 }
 async function choose(files){
  const epoch=generation;
+ try{const r=await req("/api/files");if(!r.ok)throw Error();const list=await r.json();if(epoch!==generation||!active)return;rows=list;}catch{say("Reconnect before choosing or resuming a file.");return;}
  for(const f of files){
    if(!active||generation!==epoch)return;
    if(f.size>128*block){say(f.name+" exceeds the 128 MiB limit.");continue;}
