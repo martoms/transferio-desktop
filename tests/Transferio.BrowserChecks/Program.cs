@@ -121,6 +121,64 @@ try
         Require(await page.Locator("html").GetAttributeAsync("data-theme")=="dark");
         Pass(stage);
 
+        stage = Begin("manual browser invitation accepts only the current opted-in code on trusted HTTPS");
+        await using (var manualServer = await PairingServer.StartTestAsync(identity.Leaf, _ => Task.FromResult(true), TimeProvider.System))
+        await using (var manualPhone = await browser.NewContextAsync(new() { ServiceWorkers = ServiceWorkerPolicy.Block }))
+        {
+            var manualInvite = manualServer.EnableManualInvite();
+            var invitation = manualInvite.Code ?? throw new InvalidOperationException("Manual fixture did not issue an invitation.");
+            Require(manualInvite.Enabled && invitation.Length == 8);
+            var manualAddress = manualServer.InvitationAddress;
+            var manualOrigin = manualAddress.GetLeftPart(UriPartial.Authority);
+            int manualExternal = 0;
+            await manualPhone.RouteAsync("**/*", async route =>
+            {
+                if (Uri.TryCreate(route.Request.Url, UriKind.Absolute, out var target)
+                    && target.GetLeftPart(UriPartial.Authority) == manualOrigin)
+                    await route.ContinueAsync();
+                else { Interlocked.Increment(ref manualExternal); await route.AbortAsync(); }
+            });
+            var entryPage = await manualPhone.NewPageAsync();
+            entryPage.SetDefaultTimeout(12_000);
+            var opened = await entryPage.GotoAsync(manualAddress.AbsoluteUri, new() { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = 12_000 });
+            Require(opened?.Ok == true && await entryPage.EvaluateAsync<bool>("isSecureContext && !location.hash && !location.search"));
+            await entryPage.Locator("#manual").WaitForAsync(new() { State = WaitForSelectorState.Visible });
+            Require(!await entryPage.Locator("#verify").IsVisibleAsync() && !await entryPage.Locator("#chat").IsVisibleAsync());
+
+            var digits = entryPage.GetByLabel("Eight-digit invitation code");
+            var enterCode = entryPage.GetByRole(AriaRole.Button, new() { Name = "Use invitation code", Exact = true });
+            string wrong = (invitation[0] == '0' ? "1" : "0") + invitation[1..];
+            await digits.FillAsync(wrong);
+            var denied = await entryPage.RunAndWaitForResponseAsync(
+                () => enterCode.ClickAsync(), r => r.Request.Method == "POST" && r.Url == manualOrigin + "/api/claim-manual");
+            Require(denied.Status == 403 && manualServer.GetSnapshot().Phase == "Waiting" &&
+                !(await manualPhone.CookiesAsync()).Any(c => c.Name == "__Host-transferio-session"));
+            await entryPage.GetByText("Code not accepted. Check the Windows app or ask for a new invitation.", new() { Exact = true }).WaitForAsync();
+            Require(await digits.InputValueAsync() == "");
+            Pass(stage);
+
+            stage = Begin("manual claim clears entry and requires a separate mutual comparison before sharing");
+            await digits.FillAsync(invitation);
+            var accepted = await entryPage.RunAndWaitForResponseAsync(
+                () => digits.PressAsync("Enter"), r => r.Request.Method == "POST" && r.Url == manualOrigin + "/api/claim-manual");
+            Require(accepted.Status == 204);
+            await entryPage.Locator("#verify").WaitForAsync(new() { State = WaitForSelectorState.Visible });
+            Require(!await entryPage.Locator("#manual").IsVisibleAsync() && !await entryPage.Locator("#chat").IsVisibleAsync());
+            Require(await digits.InputValueAsync() == "" &&
+                await entryPage.EvaluateAsync<bool>("!location.hash && !location.search && localStorage.length===0 && sessionStorage.length===0"));
+            var comparison = await entryPage.Locator("#code").TextContentAsync() ?? "";
+            Require(comparison.Length == 8 && comparison != invitation && comparison == manualServer.GetSnapshot().Code);
+            Require(!manualServer.SendFromDesktop("Not allowed before manual pairing is verified"));
+            var approval = await entryPage.RunAndWaitForResponseAsync(
+                () => entryPage.GetByRole(AriaRole.Button, new() { Name = "The codes match", Exact = true }).ClickAsync(),
+                r => r.Request.Method == "POST" && r.Url == manualOrigin + "/api/confirm");
+            Require(approval.Status == 204 && manualServer.GetSnapshot().Phase == "Verify");
+            Require(manualServer.ConfirmDesktop(comparison));
+            await entryPage.Locator("#chat").WaitForAsync(new() { State = WaitForSelectorState.Visible });
+            Require(Volatile.Read(ref manualExternal) == 0);
+            Pass(stage);
+        }
+
         stage = Begin("actual file input, authenticated chunk resume after refresh, and safe PC save");
         var directory=Path.Combine(Path.GetTempPath(),"Transferio-browser-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);

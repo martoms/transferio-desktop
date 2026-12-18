@@ -169,7 +169,8 @@ public partial class BrowserPairingWindow : Window
                        lifetime.Token, allowedPeer: network.ContainsPeer);
         desktopConfirmed = false;
         recordedText.Clear();
-        recordedFiles.Clear();
+        observedTextEpochs.Clear();
+        ResetManualControls();
         ApplyAutoAccept();
         timer.Start();
     }, "Could not start secure pairing. Check the selected private adapter, the certificate validity and whether another session already uses the pairing port. Transferio does not change your firewall.");
@@ -181,11 +182,26 @@ public partial class BrowserPairingWindow : Window
         server = null;
         desktopConfirmed = false;
         ClearInvite();
+        ResetManualControls();
         Code.Clear();
         fileRows.Clear();
         Transcript.Clear();
         shownPhase = null;
-        if (running is not null) await running.DisposeAsync();
+        if (running is not null)
+        {
+            CaptureCompletedFiles(running, force: true);
+            try { await running.DisposeAsync(); }
+            finally
+            {
+                CaptureCompletedFiles(running, force: true);
+                await pendingHistory;
+            }
+        }
+        else
+        {
+            CaptureCompletedFiles(null, force: true);
+            await pendingHistory;
+        }
     }
 
     private async void Stop_Click(object sender, RoutedEventArgs e) => await Act(async () =>
@@ -250,6 +266,7 @@ public partial class BrowserPairingWindow : Window
             catch (Exception) { InviteQr.Source = null; Feedback.Text = "QR could not be rendered. Use the complete private invitation URL instead."; }
         }
         else if (phase != "Waiting" && shownInvite is not null) ClearInvite();
+        RenderInvitationControls(phase == "Waiting", live);
         var code = phase == "Verify" ? snap?.Code ?? "" : "";
         if (Code.Text != code) Code.Text = code;
         Confirm.IsEnabled = live && phase == "Verify" && !desktopConfirmed && code.Length > 0;

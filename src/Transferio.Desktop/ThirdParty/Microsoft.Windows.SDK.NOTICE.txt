@@ -1,0 +1,12 @@
+Windows SDK .NET projection and WinRT runtime
+
+The Windows SDK .NET targeting package provides the C# projection used for the Windows PDF and audio APIs. These Microsoft components, if present in this preview, are separate from Transferio's MIT-licensed code.
+
+Microsoft.Windows.SDK.NET.Ref (official package and published license link):
+https://www.nuget.org/packages/Microsoft.Windows.SDK.NET.Ref
+
+Microsoft Windows SDK license terms published by that package:
+https://aka.ms/WinSDKLicenseURL
+
+Microsoft C#/WinRT project and source license:
+https://github.com/microsoft/CsWinRT/blob/master/LICENSE

@@ -18,7 +18,9 @@ public partial class BrowserPairingWindow
 {
     private readonly ObservableCollection<TransferRow> fileRows = [];
     private readonly HashSet<Guid> recordedText = [];
-    private readonly HashSet<Guid> recordedFiles = [];
+    private readonly Dictionary<Guid, long> observedTextEpochs = [];
+    private readonly HashSet<Guid> savingFileReceipts = [];
+    private readonly Dictionary<Guid, (FileTransferSnapshot File, long Epoch)> queuedFileReceipts = [];
     private Task pendingHistory = Task.CompletedTask;
     private bool settingControls;
     private DateTimeOffset historyRetryAt;
@@ -99,8 +101,34 @@ public partial class BrowserPairingWindow
         AutoAccept.IsEnabled = ChooseFolder.IsEnabled && DesktopData.Settings.DownloadDirectory is not null;
     }
 
+    // Desktop-only final receipts outlive the network snapshots and are drained again after stop.
+    private void CaptureCompletedFiles(PairingServer? active, bool force = false)
+    {
+        long epoch = DesktopData.HistoryEpoch;
+        foreach (var discarded in queuedFileReceipts.Where(entry => entry.Value.Epoch != epoch).Select(entry => entry.Key).ToArray())
+            queuedFileReceipts.Remove(discarded);
+        if (active is not null)
+            foreach (var receipt in active.Transfers.DrainCompletedDesktopReceipts())
+            {
+                if (queuedFileReceipts.Count < HistoryStore.Capacity)
+                    queuedFileReceipts.TryAdd(receipt.Id, (receipt, epoch));
+                else
+                    Feedback.Text = "Local history needs attention. The saved files are unchanged.";
+            }
+        if (!force && DateTimeOffset.UtcNow < historyRetryAt) return;
+        foreach (var (file, observedEpoch) in queuedFileReceipts.Values.ToArray())
+        {
+            if (!savingFileReceipts.Add(file.Id)) continue;
+            var direction = file.Direction == "PhoneToPc" ? TransferDirection.Received : TransferDirection.Sent;
+            QueueHistory(observedEpoch, () => DesktopData.History.AddFile(direction, file.Name, file.Size, file.SavedPath),
+                retry: () => { savingFileReceipts.Remove(file.Id); },
+                finished: () => { savingFileReceipts.Remove(file.Id); queuedFileReceipts.Remove(file.Id); });
+        }
+    }
+
     private void RefreshFiles(bool ready)
     {
+        CaptureCompletedFiles(server);
         var files = ready ? server?.Transfers.GetSnapshot() : null;
         if (files is null)
         {
@@ -112,12 +140,7 @@ public partial class BrowserPairingWindow
         {
             var row = fileRows.FirstOrDefault(x => x.Current.Id == file.Id);
             if (row is null) fileRows.Add(new TransferRow(file)); else row.Refresh(file);
-            if (file.State == "Complete" && DateTimeOffset.UtcNow >= historyRetryAt && recordedFiles.Add(file.Id))
-            {
-                var direction = file.Direction == "PhoneToPc" ? TransferDirection.Received : TransferDirection.Sent;
-                QueueHistory(() => DesktopData.History.AddFile(direction, file.Name, file.Size, file.SavedPath),
-                    () => recordedFiles.Remove(file.Id));
-            }
+
         }
         RenderFileActions();
     }
@@ -133,29 +156,34 @@ public partial class BrowserPairingWindow
         }
         var needAck = state.Messages.Where(m => m.Sender != "PC" && !m.Delivered).Select(m => m.Id).ToArray();
         if (needAck.Length > 0) server?.AcknowledgeDesktopMessages(needAck);
+        long epoch = DesktopData.HistoryEpoch;
         foreach (var msg in state.Messages)
         {
+            if (!observedTextEpochs.TryGetValue(msg.Id, out long observedEpoch))
+                observedTextEpochs.Add(msg.Id, observedEpoch = epoch);
+            if (observedEpoch != epoch) continue;
             var fromPc = msg.Sender == "PC";
             if ((!fromPc || msg.Delivered) && DateTimeOffset.UtcNow >= historyRetryAt && recordedText.Add(msg.Id))
-                QueueHistory(() => DesktopData.History.AddText(fromPc ? TransferDirection.Sent : TransferDirection.Received, msg.Text),
+                QueueHistory(observedEpoch, () => DesktopData.History.AddText(fromPc ? TransferDirection.Sent : TransferDirection.Received, msg.Text),
                     () => recordedText.Remove(msg.Id));
         }
     }
 
-    private void QueueHistory(Action action, Action retry)
+    private void QueueHistory(long epoch, Action action, Action retry, Action? finished = null)
     {
-        pendingHistory = SaveAfter(pendingHistory, action, retry);
+        pendingHistory = SaveAfter(pendingHistory, epoch, action, retry, finished);
     }
 
-    private async Task SaveAfter(Task prior, Action action, Action retry)
+    private async Task SaveAfter(Task prior, long epoch, Action action, Action retry, Action? finished)
     {
         await prior;
-        try { await Task.Run(action); }
+        try { await DesktopData.WriteObservedHistoryAsync(epoch, action); finished?.Invoke(); }
         catch (Exception)
         {
             // Let the next render try again; never lose a saved file because its metadata failed.
             historyRetryAt = DateTimeOffset.UtcNow.AddSeconds(5);
-            if (!closing) { retry(); Feedback.Text = "Could not save history on this PC. The transfer result is unchanged."; }
+            retry();
+            if (!closing) { Feedback.Text = "Could not save history on this PC. The transfer result is unchanged."; }
         }
     }
 
@@ -304,6 +332,7 @@ public partial class BrowserPairingWindow
 
     private async void History_Click(object sender, RoutedEventArgs e)
     {
+        CaptureCompletedFiles(server, force: true);
         await pendingHistory;
         if (!closing) new HistoryWindow { Owner = this }.ShowDialog();
     }

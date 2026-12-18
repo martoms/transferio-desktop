@@ -219,5 +219,13 @@ try
     using (var last = await Chunk(phone, address, inbound, 3, bytes[3..]))
         Check(last.IsSuccessStatusCode && !(await last.Content.ReadAsStringAsync()).Contains("savedPath", StringComparison.OrdinalIgnoreCase) &&
             File.ReadAllBytes(Path.Combine(destination, "incoming.bin")).SequenceEqual(bytes), "TLS upload completes byte-exactly without disclosing save path");
+    using (var disconnected = await Post(phone, address, "/api/disconnect", JsonContent.Create(new { })))
+        Check(disconnected.StatusCode == HttpStatusCode.NoContent, "browser explicitly disconnects immediately after completed save");
+    await app.DisposeAsync();
+    var completed = app.Transfers.DrainCompletedDesktopReceipts();
+    Check(completed.Count == 2 && completed.Any(x => x.Id == inbound && x.SavedPath == Path.Combine(destination, "incoming.bin")) &&
+        completed.Any(x => x.Id == outbound.Id && x.SavedPath is null) &&
+        app.Transfers.DrainCompletedDesktopReceipts().Count == 0 && File.Exists(Path.Combine(destination, "incoming.bin")),
+        "native completed receipts drain once even after disconnect, preserving saved file");
 }
 finally { Directory.Delete(fixture, recursive: true); }

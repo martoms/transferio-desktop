@@ -15,6 +15,7 @@
     <ProjectReference Include="../Transferio.Trust/Transferio.Trust.csproj" />
     <ProjectReference Include="../Transferio.History/Transferio.History.csproj" />
     <PackageReference Include="Net.Codecrete.QrCodeGenerator" Version="[3.2.1]" />
+    <None Update="ThirdParty/Microsoft.Windows.SDK.NOTICE.txt" TargetPath="notices/Microsoft.Windows.SDK.NOTICE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
     <None Update="ThirdParty/Net.Codecrete.QrCodeGenerator.LICENSE.txt" TargetPath="notices/Net.Codecrete.QrCodeGenerator.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
   </ItemGroup>
 </Project>

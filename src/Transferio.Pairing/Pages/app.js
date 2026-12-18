@@ -4,6 +4,8 @@ const block = 1024*1024, small = 8*block, quota = 32*block;
 const file = $("files"), msg = $("draft"), chat = $("chat"), list = $("transfers");
 const empty = () => ({ entries:[], hidden:[], decisions:{}, meta:{}, pending:null, draft:"", ended:false });
 let data = empty(), active=false, stopped=!!data.ended, alive=true, code="", confirmed=false, polling=false, sending=false;
+let mayEnterManually=false, waitingForManual=false;
+const manual=$("manual"), manualCode=$("manualCode"), manualSubmit=$("manualSubmit");
 let auto=false, switching=false, rows=[], historyKind="file", lastFiles="", lastHistory="", lastMsgs="", previewUrl, runningUpload=false, generation=0;
 const sources=new Map(), downloads=new Set(), failures=new Map(), byteProgress=new Map(), renders=new Map();
 const wait = n => new Promise(r=>setTimeout(r,n));
@@ -248,12 +250,34 @@ $("auto").onchange=async()=>{
  }catch{say("Could not update automatic receipt. Retry after reconnecting.");}
  finally{$("auto").checked=auto;$("auto").disabled=false;switching=false;}
 };
-function disconnected(message){active=false;generation++;for(const c of receiveControllers.values())c.abort();stopped=true;data.ended=true;store();$("status").textContent=message;$("verify").hidden=chat.hidden=true;$("disconnect").hidden=true;$("code").textContent="";$("messages").replaceChildren();$("transfers").replaceChildren();rows=[];sources.clear();renderHistory();}
-async function poll(){
- if(stopped||polling||!alive)return;polling=true;const epoch=generation;
+function showManual(){
+ waitingForManual=true;manual.hidden=false;$("reset").hidden=true;
+ $("status").textContent="No active pairing. Use an invitation from your PC.";
+}
+function hideManual(){
+ waitingForManual=false;manual.hidden=true;manualCode.value="";$("reset").hidden=false;
+}
+addEventListener("pagehide",()=>{manualCode.value="";});
+manualCode.oninput=()=>{$("manualResult").textContent="";};
+$("manualForm").onsubmit=async e=>{
+ e.preventDefault();if(!waitingForManual||manualSubmit.disabled||!/^[0-9]{8}$/.test(manualCode.value))return;
+ const entry=manualCode.value;manualCode.value="";manualSubmit.disabled=manualCode.disabled=true;
+ $("manualResult").textContent="Checking the invitation.";
  try{
- const r=await req("/api/state");if(epoch!==generation||stopped)return;if(r.status===401||r.status===503){disconnected("Session ended. Ask the PC for a new invitation.");return;}if(!r.ok)throw Error();
- const s=await r.json();if(epoch!==generation||stopped)return;active=s.phase==="Ready";$("verify").hidden=s.phase!=="Verify";chat.hidden=!active;$("disconnect").hidden=!(active||s.phase==="Verify");
+   await act("/api/claim-manual",{code:entry});
+   mayEnterManually=false;$("manualResult").textContent="";hideManual();await poll();
+ }catch{
+   $("manualResult").textContent="Code not accepted. Check the Windows app or ask for a new invitation.";
+ }finally{
+   manualSubmit.disabled=manualCode.disabled=false;if(waitingForManual)manualCode.focus();
+ }
+};
+function disconnected(message){hideManual();active=false;generation++;for(const c of receiveControllers.values())c.abort();stopped=true;data.ended=true;store();$("status").textContent=message;$("verify").hidden=chat.hidden=true;$("disconnect").hidden=true;$("code").textContent="";$("messages").replaceChildren();$("transfers").replaceChildren();rows=[];sources.clear();renderHistory();}
+async function poll(){
+ if(stopped||polling||waitingForManual||!alive)return;polling=true;const epoch=generation;
+ try{
+ const r=await req("/api/state");if(epoch!==generation||stopped)return;if(r.status===401&&mayEnterManually){showManual();return;}if(r.status===401||r.status===503){disconnected("Session ended. Ask the PC for a new invitation.");return;}if(!r.ok)throw Error();
+ const s=await r.json();if(epoch!==generation||stopped)return;mayEnterManually=false;active=s.phase==="Ready";$("verify").hidden=s.phase!=="Verify";chat.hidden=!active;$("disconnect").hidden=!(active||s.phase==="Verify");
  if(s.phase==="Verify"){code=s.code;$("code").textContent=code;$("status").textContent=confirmed?"Waiting for confirmation on your PC.":"Compare the digits on both screens.";}
  else if(active){$("status").textContent="Connected to your verified PC.";$("code").textContent="";displayMessages(s.messages);renderHistory();
   const ids=s.messages.filter(m=>m.sender==="PC"&&!m.delivered).map(m=>m.id);if(ids.length)await act("/api/messages/ack",{ids});
@@ -271,7 +295,7 @@ $("reset").onclick=async()=>{
  cachedBlobs.clear();cachedSize=0;data=empty();msg.value="";data.ended=true;store();lastHistory="";lastMsgs="";disconnected("Cleared. Scan a new invitation from the PC.");};
 async function enter(){
  if(!isSecureContext||location.protocol!=="https:"){disconnected("Use trusted HTTPS. Never continue through a certificate warning.");return;}
- const token=new URLSearchParams(location.hash.slice(1)).get("invite");
+ const token=new URLSearchParams(location.hash.slice(1)).get("invite");mayEnterManually=!token;
  if(location.hash){try{history.replaceState(null,"","/");}catch{disconnected("Could not clear the invite. Scan a fresh one.");return;}}
  if(token){try{await act("/api/claim",{token});data.pending=null;data.meta={};data.decisions={};data.ended=false;data.draft=msg.value="";data.hidden=[];store();stopped=false;}
  catch{disconnected("Invalid, expired or already used invitation. Ask the PC for a new one.");return;}}

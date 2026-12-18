@@ -30,6 +30,7 @@ public sealed class PairingServer : IAsyncDisposable
     private readonly Task monitor;
     private int disposed, hostReleased;
     public Uri InviteUri { get; }
+    public Uri InvitationAddress { get; }
     public FileTransferStore Transfers { get; }
 
     private PairingServer(WebApplication app, PairingSession session, Uri address, Func<CancellationToken, Task<bool>> allowed,
@@ -38,11 +39,17 @@ public sealed class PairingServer : IAsyncDisposable
         this.app = app;
         this.session = session;
         Transfers = transfers;
+        InvitationAddress = address;
         InviteUri = new UriBuilder(address) { Fragment = "invite=" + session.InviteToken }.Uri;
         monitor = Monitor(allowed, clock, certificateExpiresAt);
     }
 
     public PairingSnapshot GetSnapshot() => session.DesktopSnapshot();
+    public DateTimeOffset? GetInviteExpiresAt() => session.GetInviteExpiresAt();
+    public bool ExtendInvite() => session.ExtendInvite();
+    public ManualInvitationStatus GetManualInvite() => session.GetManualInvite();
+    public ManualInvitationStatus EnableManualInvite() => session.EnableManualInvite();
+    public bool DisableManualInvite() => session.DisableManualInvite();
     public bool ConfirmDesktop(string code) => session.ConfirmDesktop(code);
     public bool SendFromDesktop(string text) => session.SendFromDesktop(text);
     public bool AcknowledgeDesktopMessages(IReadOnlyList<Guid> ids) => session.AcknowledgeFromDesktop(ids);
@@ -204,7 +211,7 @@ public sealed class PairingServer : IAsyncDisposable
             }
             if (!HttpMethods.IsPost(req.Method) ||
                 (req.Path != "/api/claim" && req.Path != "/api/confirm" && req.Path != "/api/send"
-                && req.Path != "/api/messages/ack" && req.Path != "/api/disconnect"))
+                && req.Path != "/api/messages/ack" && req.Path != "/api/disconnect" && req.Path != "/api/claim-manual"))
             {
                 resp.StatusCode = 404;
                 return;
@@ -215,12 +222,21 @@ public sealed class PairingServer : IAsyncDisposable
                 resp.StatusCode = 403;
                 return;
             }
-            if (req.Path == "/api/claim")
+            if (req.Path == "/api/claim" || req.Path == "/api/claim-manual")
             {
-                using var attempt = claims.AttemptAcquire();
-                if (!attempt.IsAcquired) { resp.StatusCode = 429; return; }
-                var input = await Read<Claim>(ctx);
-                var cookie = session.Claim(input?.Token);
+                string? cookie;
+                if (req.Path == "/api/claim-manual")
+                {
+                    var input = await Read<ManualClaim>(ctx);
+                    cookie = session.ClaimManual(input?.Code);
+                }
+                else
+                {
+                    using var attempt = claims.AttemptAcquire();
+                    if (!attempt.IsAcquired) { resp.StatusCode = 429; return; }
+                    var input = await Read<Claim>(ctx);
+                    cookie = session.Claim(input?.Token);
+                }
                 if (cookie is null) { resp.StatusCode = 403; return; }
                 resp.Cookies.Append(CookieName, cookie, new CookieOptions
                 {
@@ -353,6 +369,7 @@ public sealed class PairingServer : IAsyncDisposable
     }
 
     private sealed record Claim(string? Token);
+    private sealed record ManualClaim(string? Code);
     private sealed record Confirm(string? Code);
     private sealed record Send(Guid Id, string? Text);
     private sealed record MessageAck(Guid[]? Ids);
