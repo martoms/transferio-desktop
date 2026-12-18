@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <link rel="stylesheet" href="/site.css">
+  <script src="/app.js" defer></script>
+  <title>Transferio: private Wi-Fi session</title>
+</head>
+<body>
+<main>
+  <p class="brand">TRANSFERIO / PRIVATE WI-FI</p>
+  <h1>Connect to your PC</h1>
+  <p>Use this test session on a private network. Send only sample text, not personal information.</p>
+  <p id="status" role="status">Checking the invitation…</p>
+  <section id="verify" hidden>
+    <h2>Compare this code</h2>
+    <p id="code" class="code"></p>
+    <p>Only continue if the exact same code appears on the Transferio window on your PC.</p>
+    <button id="confirm" type="button">The codes match</button>
+  </section>
+  <section id="chat" hidden>
+    <h2>Test messages</h2>
+    <ul id="messages" aria-live="polite"></ul>
+    <label for="draft">Sample message (up to 240 characters)</label>
+    <textarea id="draft" rows="3" maxlength="240"></textarea>
+    <button id="send" type="button">Send to PC</button>
+  </section>
+  <noscript>Enable JavaScript to use a Transferio session. All scripts are bundled with the Windows app.</noscript>
+</main>
+</body>
+</html>

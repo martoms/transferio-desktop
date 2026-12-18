@@ -1,0 +1,15 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.55; }
+body { margin: 0; color: #18342a; background: #f6faf8; }
+main { max-width: 36rem; margin: 0 auto; padding: clamp(1.25rem, 7vw, 4rem) 1.5rem; }
+.brand { font-weight: 750; font-size: .8rem; letter-spacing: .12em; }
+h1 { font-size: clamp(2rem, 8vw, 3rem); line-height: 1.1; }
+section { margin-top: 1.5rem; padding: 1rem; border: 1px solid currentColor; border-radius: .4rem; }
+section h2 { font-size: 1.1rem; margin: 0; }
+.code { font-size: 1.8rem; font-weight: 750; letter-spacing: .18em; font-variant-numeric: tabular-nums; }
+button, textarea { font: inherit; }
+button { min-height: 44px; padding: .4rem .85rem; cursor: pointer; }
+textarea { box-sizing: border-box; width: 100%; margin: .25rem 0 .5rem; }
+li { margin: .35rem 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+@media (prefers-color-scheme: dark) {
+  body { color: #eaf6ee; background: #12221c; }
+}

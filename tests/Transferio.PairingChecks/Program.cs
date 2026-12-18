@@ -1,0 +1,217 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using Transferio.Pairing;
+
+static void Check(bool passes, string test)
+{
+    if (!passes) throw new InvalidOperationException(test);
+    Console.WriteLine("PASS: " + test);
+}
+
+static HttpClient NewClient(X509Certificate2? root = null)
+{
+    var handler = new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false };
+    if (root is not null)
+        handler.ServerCertificateCustomValidationCallback = (_, server, _, errors) =>
+        {
+            if (server is null || (errors & ~SslPolicyErrors.RemoteCertificateChainErrors) != SslPolicyErrors.None)
+                return false;
+            using var chain = new X509Chain();
+            chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+            chain.ChainPolicy.CustomTrustStore.Add(root);
+            chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+            chain.ChainPolicy.DisableCertificateDownloads = true;
+            chain.ChainPolicy.ApplicationPolicy.Add(new Oid("1.3.6.1.5.5.7.3.1"));
+            return chain.Build(server);
+        };
+    return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(8) };
+}
+
+static async Task<HttpResponseMessage> Post(HttpClient client, Uri address, string path, object payload, string? origin = null)
+{
+    using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(address, path));
+    request.Content = JsonContent.Create(payload);
+    request.Headers.Add("Origin", origin ?? address.GetLeftPart(UriPartial.Authority));
+    request.Headers.Add("X-Transferio", "1");
+    return await client.SendAsync(request);
+}
+
+static async Task ExpectStatus(HttpClient client, Uri address, string path, object payload, HttpStatusCode status, string test,
+    string? origin = null)
+{
+    using var reply = await Post(client, address, path, payload, origin);
+    Check(reply.StatusCode == status, test + " (HTTP " + (int)reply.StatusCode + ")");
+}
+
+static (X509Certificate2 Root, X509Certificate2 Server) Identity(IPAddress listenAddress)
+{
+    using var rootKey = RSA.Create(2048);
+    using var leafKey = RSA.Create(2048);
+    var rootRequest = new CertificateRequest("CN=Transferio CI root", rootKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+    rootRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
+    rootRequest.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign, true));
+    using var signer = rootRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-10), DateTimeOffset.UtcNow.AddDays(1));
+    var root = X509CertificateLoader.LoadCertificate(signer.Export(X509ContentType.Cert));
+    var request = new CertificateRequest("CN=Transferio CI leaf", leafKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+    var san = new SubjectAlternativeNameBuilder();
+    san.AddIpAddress(listenAddress);
+    request.CertificateExtensions.Add(san.Build());
+    request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+    request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new("1.3.6.1.5.5.7.3.1") }, true));
+    request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+    using var issued = request.Create(signer, DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(1), RandomNumberGenerator.GetBytes(16));
+    using var leaf = issued.CopyWithPrivateKey(leafKey);
+    if (!OperatingSystem.IsWindows()) return (root, issued.CopyWithPrivateKey(leafKey));
+    // Schannel requires a key it can reopen; never add the test certificate to any trust store.
+    var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+    var temporaryPfx = leaf.Export(X509ContentType.Pkcs12, password);
+    try { return (root, X509CertificateLoader.LoadPkcs12(temporaryPfx, password, X509KeyStorageFlags.UserKeySet)); }
+    finally { CryptographicOperations.ZeroMemory(temporaryPfx); }
+}
+
+var (root, certificate) = Identity(IPAddress.Loopback);
+using var trustedRoot = root;
+using var serverCert = certificate;
+var wrongIdentity = Identity(IPAddress.Parse("127.0.0.2"));
+using var wrongRoot = wrongIdentity.Root;
+using var wrongLeaf = wrongIdentity.Server;
+var clock = new TestClock();
+try
+{
+    await using var invalid = await PairingServer.StartTestAsync(wrongLeaf, _ => Task.FromResult(true), clock);
+    throw new InvalidOperationException("TLS permitted a certificate for the wrong IP.");
+}
+catch (ArgumentException) { Console.WriteLine("PASS: server requires an exact IP SAN"); }
+
+int privateNetwork = 1;
+await using (var app = await PairingServer.StartTestAsync(serverCert, _ => Task.FromResult(Volatile.Read(ref privateNetwork) == 1), clock))
+{
+    var invite = app.InviteUri;
+    var token = invite.Fragment["#invite=".Length..];
+    var localPage = new Uri(invite.GetLeftPart(UriPartial.Authority));
+    using var defaultClient = NewClient();
+    try
+    {
+        using var rejected = await defaultClient.GetAsync(localPage);
+        throw new InvalidOperationException("An untrusted TLS certificate was accepted.");
+    }
+    catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.SecureConnectionError)
+    { Console.WriteLine("PASS: default OS TLS rejects untrusted identity"); }
+    using var phone = NewClient(trustedRoot);
+    using var other = NewClient(trustedRoot);
+    using var page = await phone.GetAsync(localPage);
+    var html = await page.Content.ReadAsStringAsync();
+    using var script = await phone.GetAsync(new Uri(localPage, "app.js"));
+    var js = await script.Content.ReadAsStringAsync();
+    Check(page.IsSuccessStatusCode && script.IsSuccessStatusCode && html.Contains("app.js") &&
+        js.Contains("history.replaceState") && page.Headers.CacheControl?.NoStore == true &&
+        !html.Contains("http://") && !html.Contains("https://"), "local bundled app with fragment removal and no external assets");
+
+    using var wrongHost = new HttpRequestMessage(HttpMethod.Get, localPage);
+    wrongHost.Headers.Host = "other.invalid:" + localPage.Port;
+    // A custom Host can also change TLS server-name validation; either rejection is correct.
+    try
+    {
+        using var rejected = await phone.SendAsync(wrongHost);
+        Check(rejected.StatusCode == HttpStatusCode.Forbidden, "reject unexpected host");
+    }
+    catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.SecureConnectionError)
+    { Console.WriteLine("PASS: TLS rejects unexpected host"); }
+
+    await ExpectStatus(phone, localPage, "api/claim", new { token }, HttpStatusCode.Forbidden, "reject cross-origin mutation", "https://another.invalid");
+    await ExpectStatus(other, localPage, "api/claim", new { token = new string('0', 64) }, HttpStatusCode.Forbidden, "reject incorrect invite");
+    using var claimed = await Post(phone, localPage, "api/claim", new { token });
+    var flags = claimed.Headers.GetValues("Set-Cookie").Single();
+    Check(claimed.StatusCode == HttpStatusCode.NoContent && flags.StartsWith("__Host-transferio-session=") &&
+        flags.Contains("secure", StringComparison.OrdinalIgnoreCase) && flags.Contains("httponly", StringComparison.OrdinalIgnoreCase) &&
+        flags.Contains("samesite=strict", StringComparison.OrdinalIgnoreCase) && flags.Contains("path=/", StringComparison.OrdinalIgnoreCase),
+        "accepted invite gives a restricted session cookie");
+    await ExpectStatus(other, localPage, "api/claim", new { token }, HttpStatusCode.Forbidden, "reject invite replay from third device");
+    using var unknown = await other.GetAsync(new Uri(localPage, "api/state"));
+    Check(unknown.StatusCode == HttpStatusCode.Unauthorized, "third device cannot see pairing state");
+
+    var first = app.GetSnapshot();
+    var phoneState = await phone.GetFromJsonAsync<PairingSnapshot>(new Uri(localPage, "api/state"));
+    Check(first.Phase == "Verify" && first.Code?.Length == 8 && first.Code == phoneState?.Code, "same verification code on both peers");
+    Check(!app.ConfirmDesktop("not-the-code"), "PC rejects wrong verification code");
+    await ExpectStatus(phone, localPage, "api/confirm", new { code = "not-the-code" }, HttpStatusCode.Conflict, "phone rejects wrong verification code");
+    var message = new { id = Guid.NewGuid(), text = "Test from phone" };
+    Check(!app.SendFromDesktop("Early content"), "PC cannot send before consent");
+    await ExpectStatus(phone, localPage, "api/send", message, HttpStatusCode.Conflict, "phone cannot send before consent");
+    await ExpectStatus(phone, localPage, "api/confirm", new { code = first.Code }, HttpStatusCode.NoContent, "phone consent");
+    Check(app.GetSnapshot().Phase == "Verify" && !app.SendFromDesktop("Early content"), "one confirmation is insufficient");
+    Check(app.ConfirmDesktop(first.Code!) && app.GetSnapshot().Phase == "Ready", "mutual consent completes pairing");
+    await ExpectStatus(other, localPage, "api/send", message, HttpStatusCode.Unauthorized, "third device cannot write after consent");
+    await ExpectStatus(phone, localPage, "api/send", new { id = Guid.NewGuid(), text = new string('x', 241) }, HttpStatusCode.Conflict, "validation rejects oversized message");
+    await ExpectStatus(phone, localPage, "api/send", message, HttpStatusCode.NoContent, "phone sends sample text");
+    await ExpectStatus(phone, localPage, "api/send", message, HttpStatusCode.NoContent, "same request can retry safely");
+    Check(app.SendFromDesktop("Test from PC"), "PC sends sample text");
+    var transcript = await phone.GetFromJsonAsync<PairingSnapshot>(new Uri(localPage, "api/state"));
+    Check(transcript?.Messages.SequenceEqual(new[] { new DemoMessage("Phone", "Test from phone"), new DemoMessage("PC", "Test from PC") }) == true &&
+        app.GetSnapshot().Messages.SequenceEqual(transcript.Messages), "two-way text exactly once");
+    Volatile.Write(ref privateNetwork, 0);
+    try
+    {
+        using var stopped = await phone.GetAsync(new Uri(localPage, "api/state"));
+        Check(stopped.StatusCode == HttpStatusCode.ServiceUnavailable, "profile change denies browser");
+    }
+    catch (HttpRequestException) { Console.WriteLine("PASS: network loss closed listener"); }
+    await Task.Delay(TimeSpan.FromSeconds(3));
+    Check(app.GetSnapshot().Phase == "Stopped" && app.GetSnapshot().Messages.Count == 0 && !app.SendFromDesktop("Must not send"),
+        "profile change clears session and denies sends");
+    try
+    {
+        using var response = await phone.GetAsync(localPage);
+        throw new InvalidOperationException("Network listener stayed open after private profile changed.");
+    }
+    catch (HttpRequestException) { Console.WriteLine("PASS: profile change releases the listening socket"); }
+}
+
+var expirationClock = new TestClock();
+await using (var expired = await PairingServer.StartTestAsync(serverCert, _ => Task.FromResult(true), expirationClock))
+{
+    expirationClock.Advance(TimeSpan.FromMinutes(4));
+    using var late = NewClient(trustedRoot);
+    var token = expired.InviteUri.Fragment["#invite=".Length..];
+    var origin = new Uri(expired.InviteUri.GetLeftPart(UriPartial.Authority));
+    try
+    {
+        await ExpectStatus(late, origin, "api/claim", new { token }, HttpStatusCode.Forbidden, "reject expired invite");
+    }
+    catch (HttpRequestException) { Console.WriteLine("PASS: expired invite closes listener"); }
+    Check(expired.GetSnapshot().Phase == "Expired", "expiration is reported to desktop");
+}
+
+int profileCheckFails = 0;
+await using (var unavailable = await PairingServer.StartTestAsync(serverCert, _ =>
+{
+    if (Volatile.Read(ref profileCheckFails) == 1) throw new InvalidOperationException("Test: adapter query failed.");
+    return Task.FromResult(true);
+}, new TestClock()))
+{
+    var address = new Uri(unavailable.InviteUri.GetLeftPart(UriPartial.Authority));
+    Volatile.Write(ref profileCheckFails, 1);
+    using var client = NewClient(trustedRoot);
+    using var shutdownBudget = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+    while (true)
+    {
+        try
+        {
+            using var response = await client.GetAsync(address, shutdownBudget.Token);
+            Check(response.StatusCode == HttpStatusCode.ServiceUnavailable, "failed profile check denies pairing requests");
+            await Task.Delay(200, shutdownBudget.Token);
+        }
+        catch (HttpRequestException) { break; }
+    }
+    Check(unavailable.GetSnapshot().Phase == "Stopped", "failed profile check revokes session and releases socket");
+}
+
+sealed class TestClock : TimeProvider
+{
+    private long offset;
+    public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow.AddTicks(Interlocked.Read(ref offset));
+    public void Advance(TimeSpan time) => Interlocked.Add(ref offset, time.Ticks);
+}

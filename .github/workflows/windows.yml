@@ -37,6 +37,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet run --project tests/Transferio.Checks/Transferio.Checks.csproj -c Release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --project tests/Transferio.TrustChecks/Transferio.TrustChecks.csproj -c Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --project tests/Transferio.PairingChecks/Transferio.PairingChecks.csproj -c Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Publish and smoke-test the packaged executable
         if: steps.source.outputs.available == 'true'
         shell: pwsh
