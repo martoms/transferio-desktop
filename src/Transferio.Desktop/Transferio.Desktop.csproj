@@ -10,5 +10,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Transferio.Preview/Transferio.Preview.csproj" />
+    <ProjectReference Include="../Transferio.Pairing/Transferio.Pairing.csproj" />
+    <ProjectReference Include="../Transferio.Trust/Transferio.Trust.csproj" />
+    <PackageReference Include="Net.Codecrete.QrCodeGenerator" Version="[3.2.1]" />
+    <None Update="ThirdParty/Net.Codecrete.QrCodeGenerator.LICENSE.txt" TargetPath="notices/Net.Codecrete.QrCodeGenerator.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
   </ItemGroup>
 </Project>

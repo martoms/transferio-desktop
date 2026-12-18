@@ -209,6 +209,26 @@ await using (var unavailable = await PairingServer.StartTestAsync(serverCert, _ 
     Check(unavailable.GetSnapshot().Phase == "Stopped", "failed profile check revokes session and releases socket");
 }
 
+var leafClock = new TestClock();
+leafClock.Advance(new DateTimeOffset(serverCert.NotAfter.ToUniversalTime()) - DateTimeOffset.UtcNow - TimeSpan.FromSeconds(4));
+await using (var shortLeaf = await PairingServer.StartTestAsync(serverCert, _ => Task.FromResult(true), leafClock))
+{
+    using var leafPhone = NewClient(trustedRoot);
+    var leafAddress = new Uri(shortLeaf.InviteUri.GetLeftPart(UriPartial.Authority));
+    var leafToken = shortLeaf.InviteUri.Fragment["#invite=".Length..];
+    await ExpectStatus(leafPhone, leafAddress, "api/claim", new { token = leafToken }, HttpStatusCode.NoContent, "valid leaf accepts invite");
+    leafClock.Advance(TimeSpan.FromSeconds(5));
+    var snapshot = shortLeaf.GetSnapshot();
+    Check(snapshot.Phase == "Expired" && snapshot.Messages.Count == 0 && !shortLeaf.SendFromDesktop("Expired"),
+        "certificate expiry revokes the active session");
+    try
+    {
+        using var rejected = await leafPhone.GetAsync(new Uri(leafAddress, "api/state"));
+        Check(rejected.StatusCode == HttpStatusCode.ServiceUnavailable, "expired certificate denies existing TLS clients");
+    }
+    catch (HttpRequestException) { Console.WriteLine("PASS: expired leaf closed the listener"); }
+}
+
 sealed class TestClock : TimeProvider
 {
     private long offset;

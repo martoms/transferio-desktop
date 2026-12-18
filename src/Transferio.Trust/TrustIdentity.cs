@@ -10,6 +10,7 @@ public sealed class TrustIdentity : IDisposable
 {
     public X509Certificate2 ServerCertificate { get; }
     private readonly X509Certificate2 root;
+    public string RootLabel => root.GetNameInfo(X509NameType.SimpleName, forIssuer: false);
     public string RootFingerprint => string.Join(":", root.GetCertHash(HashAlgorithmName.SHA256).Select(b => b.ToString("X2")));
     public DateTimeOffset ExpiresUtc => new(ServerCertificate.NotAfter.ToUniversalTime());
     private TrustIdentity(X509Certificate2 server, X509Certificate2 authority) => (ServerCertificate,root)=(server,authority);

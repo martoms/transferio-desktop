@@ -29,12 +29,13 @@ public sealed class PairingServer : IAsyncDisposable
     private int disposed, hostReleased;
     public Uri InviteUri { get; }
 
-    private PairingServer(WebApplication app, PairingSession session, Uri address, Func<CancellationToken, Task<bool>> allowed)
+    private PairingServer(WebApplication app, PairingSession session, Uri address, Func<CancellationToken, Task<bool>> allowed,
+        TimeProvider clock, DateTimeOffset certificateExpiresAt)
     {
         this.app = app;
         this.session = session;
         InviteUri = new UriBuilder(address) { Fragment = "invite=" + session.InviteToken }.Uri;
-        monitor = Monitor(allowed);
+        monitor = Monitor(allowed, clock, certificateExpiresAt);
     }
 
     public PairingSnapshot GetSnapshot() => session.DesktopSnapshot();
@@ -42,11 +43,13 @@ public sealed class PairingServer : IAsyncDisposable
     public bool SendFromDesktop(string text) => session.SendFromDesktop(text);
 
     public static Task<PairingServer> StartAsync(IPAddress bindAddress, X509Certificate2 serverCertificate,
-        Func<CancellationToken, Task<bool>> networkAllowed, CancellationToken cancellationToken = default)
+        Func<CancellationToken, Task<bool>> networkAllowed, CancellationToken cancellationToken = default,
+        Func<IPAddress, bool>? allowedPeer = null)
     {
         if (!IsPrivate(bindAddress)) throw new ArgumentException("Select a private IPv4 address.", nameof(bindAddress));
         var adapter = SelectSubnet(bindAddress);
-        return StartCore(bindAddress, Port, serverCertificate, networkAllowed, adapter, TimeProvider.System, cancellationToken);
+        bool IsAllowedPeer(IPAddress peer) => adapter(peer) && (allowedPeer?.Invoke(peer) ?? true);
+        return StartCore(bindAddress, Port, serverCertificate, networkAllowed, IsAllowedPeer, TimeProvider.System, cancellationToken);
     }
 
     internal static Task<PairingServer> StartTestAsync(X509Certificate2 certificate, Func<CancellationToken, Task<bool>> allowed,
@@ -67,7 +70,15 @@ public sealed class PairingServer : IAsyncDisposable
             .SingleOrDefault(x => x.Address.Equals(bindAddress));
         var mask = info?.IPv4Mask?.GetAddressBytes() ?? throw new InvalidOperationException("Selected address is not on an active adapter.");
         var local = bindAddress.GetAddressBytes();
-        return peer => IsPrivate(peer) && peer.GetAddressBytes().Select((b, i) => (b & mask[i]) == (local[i] & mask[i])).All(x => x);
+        var network = local.Select((b, i) => (byte)(b & mask[i])).ToArray();
+        var broadcast = network.Select((b, i) => (byte)(b | (~mask[i] & 255))).ToArray();
+        return peer =>
+        {
+            if (!IsPrivate(peer) || peer.Equals(bindAddress)) return false;
+            var remote = peer.GetAddressBytes();
+            return !remote.SequenceEqual(network) && !remote.SequenceEqual(broadcast)
+                && remote.Select((b, i) => (b & mask[i]) == network[i]).All(x => x);
+        };
     }
 
     private static async Task<bool> IsAllowed(Func<CancellationToken, Task<bool>> allowed, CancellationToken token, int timeoutSeconds = 1)
@@ -100,7 +111,8 @@ public sealed class PairingServer : IAsyncDisposable
         VerifyCertificate(certificate, ip, clock.GetUtcNow());
         if (!await IsAllowed(allowed, cancellationToken, timeoutSeconds: 3))
             throw new InvalidOperationException("The selected private network is unavailable.");
-        var session = new PairingSession(clock);
+        var certificateExpiresAt = new DateTimeOffset(certificate.NotAfter.ToUniversalTime());
+        var session = new PairingSession(clock, certificateExpiresAt);
         var assets = new Dictionary<string, (byte[], string)>(StringComparer.Ordinal)
         {
             ["/"] = (Asset("index.html"), "text/html; charset=utf-8"),
@@ -155,7 +167,8 @@ public sealed class PairingServer : IAsyncDisposable
             }
             using var lease = requests.AttemptAcquire();
             if (!lease.IsAcquired) { resp.StatusCode = 429; return; }
-            if (!await IsAllowed(allowed, app.Lifetime.ApplicationStopping))
+            if (clock.GetUtcNow() >= certificateExpiresAt || !await IsAllowed(allowed, app.Lifetime.ApplicationStopping)
+                || clock.GetUtcNow() >= certificateExpiresAt)
             {
                 session.Stop();
                 resp.StatusCode = 503;
@@ -224,7 +237,7 @@ public sealed class PairingServer : IAsyncDisposable
             var address = new Uri(feature?.Addresses.Single() ?? throw new InvalidOperationException("No listener bound."));
             if (address.Scheme != "https" || address.Host != ip.ToString() || address.Port <= 0 ||
                 (port != 0 && address.Port != port)) throw new InvalidOperationException("Unexpected listener.");
-            return new PairingServer(app, session, address, allowed);
+            return new PairingServer(app, session, address, allowed, clock, certificateExpiresAt);
         }
         catch
         {
@@ -235,20 +248,24 @@ public sealed class PairingServer : IAsyncDisposable
         }
     }
 
-    private async Task Monitor(Func<CancellationToken, Task<bool>> allowed)
+    private async Task Monitor(Func<CancellationToken, Task<bool>> allowed, TimeProvider clock,
+        DateTimeOffset certificateExpiresAt)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+        var interval = TimeSpan.FromSeconds(2);
         var until = lifetime.Token;
         try
         {
-            while (await timer.WaitForNextTickAsync(until))
+            while (!until.IsCancellationRequested)
             {
-                if (app.Lifetime.ApplicationStopping.IsCancellationRequested ||
-                    session.DesktopSnapshot().Phase is "Expired" || !await IsAllowed(allowed, until))
-                {
-                    if (until.IsCancellationRequested) return;
-                    return;
-                }
+                var remaining = certificateExpiresAt - clock.GetUtcNow();
+                if (remaining <= TimeSpan.Zero || app.Lifetime.ApplicationStopping.IsCancellationRequested ||
+                    session.DesktopSnapshot().Phase is "Expired") return;
+                await Task.Delay(remaining < interval ? remaining : interval, until);
+                remaining = certificateExpiresAt - clock.GetUtcNow();
+                if (remaining <= TimeSpan.Zero || app.Lifetime.ApplicationStopping.IsCancellationRequested) return;
+                using var policyDeadline = CancellationTokenSource.CreateLinkedTokenSource(until);
+                policyDeadline.CancelAfter(remaining < interval ? remaining : interval);
+                if (!await IsAllowed(allowed, policyDeadline.Token)) return;
             }
         }
         catch (OperationCanceledException) when (until.IsCancellationRequested) { }

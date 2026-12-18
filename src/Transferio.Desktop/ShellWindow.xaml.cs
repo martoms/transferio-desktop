@@ -12,6 +12,11 @@ public partial class ShellWindow : Window
     private bool closing, mayClose;
     public ShellWindow() => InitializeComponent();
 
+    private void PairPhone_Click(object sender, RoutedEventArgs e)
+    {
+        if (!closing) new BrowserPairingWindow { Owner = this }.ShowDialog();
+    }
+
     private async void Toggle_Click(object sender, RoutedEventArgs e)
     {
         if (closing || !await lifecycle.WaitAsync(0)) return;

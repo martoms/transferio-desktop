@@ -6,7 +6,7 @@ namespace Transferio.Pairing;
 public sealed record DemoMessage(string Sender, string Text);
 public sealed record PairingSnapshot(string Phase, string? Code, IReadOnlyList<DemoMessage> Messages);
 
-internal sealed class PairingSession(TimeProvider clock)
+internal sealed class PairingSession(TimeProvider clock, DateTimeOffset certificateExpiresAt)
 {
     private readonly object gate = new();
     private static readonly TimeSpan InviteLifetime = TimeSpan.FromMinutes(3);
@@ -29,7 +29,8 @@ internal sealed class PairingSession(TimeProvider clock)
 
     private void Refresh()
     {
-        if (phase != "Expired" && phase != "Stopped" && clock.GetUtcNow() >= deadline) Clear("Expired");
+        var now = clock.GetUtcNow();
+        if (phase != "Expired" && phase != "Stopped" && (now >= deadline || now >= certificateExpiresAt)) Clear("Expired");
     }
 
     private void Clear(string newPhase)

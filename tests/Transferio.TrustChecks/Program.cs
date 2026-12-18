@@ -22,6 +22,7 @@ try {
     Reject(()=>identity.ExportPublicRoot(path),"public export refuses overwrite");
     using var anchor=X509CertificateLoader.LoadCertificateFromFile(path);
     Check(!anchor.HasPrivateKey && anchor.Extensions.OfType<X509BasicConstraintsExtension>().Single().CertificateAuthority,"export is public CA only");
+    Check(identity.RootLabel.StartsWith("Transferio phone trust ",StringComparison.Ordinal) && identity.RootLabel == anchor.GetNameInfo(X509NameType.SimpleName,forIssuer:false),"removal label matches the public CA subject");
     Check(identity.RootFingerprint.Replace(":","")==Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))),"fingerprint matches exported DER bytes");
     var leaf=identity.ServerCertificate;
     Check(leaf.HasPrivateKey && leaf.MatchesHostname("192.168.42.5",false,false) && !leaf.MatchesHostname("192.168.42.6",false,false),"server has a private key and exact IP SAN");
