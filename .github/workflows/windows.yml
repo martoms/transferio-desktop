@@ -41,6 +41,13 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet run --project tests/Transferio.PairingChecks/Transferio.PairingChecks.csproj -c Release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Verify the real offline browser interface on the hosted Windows runner
+        timeout-minutes: 4
+        if: steps.source.outputs.available == 'true'
+        shell: pwsh
+        env:
+          TRANSFERIO_BROWSER_CI: '1'
+        run: dotnet run --project tests/Transferio.BrowserChecks/Transferio.BrowserChecks.csproj -c Release
       - name: Publish and smoke-test the packaged executable
         if: steps.source.outputs.available == 'true'
         shell: pwsh
@@ -86,6 +93,7 @@ jobs:
             if ($q.ExitCode -ne 0) { throw ('Extracted ZIP self-test failed: ' + $q.ExitCode) }
             $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
             ($hash + '  ' + $name) | Set-Content (Join-Path $art 'SHA256SUMS.txt') -Encoding ascii
+            Write-Host ('App ZIP SHA-256: ' + $hash)
             ('Commit: ' + $env:GITHUB_SHA + '. Windows x64 ZIP SHA-256: ' + $hash) >> $env:GITHUB_STEP_SUMMARY
           }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
