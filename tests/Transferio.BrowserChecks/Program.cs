@@ -1,7 +1,9 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
 using Microsoft.Playwright;
+using Microsoft.Win32;
 using Transferio.Pairing;
 
 if (!OperatingSystem.IsWindows() ||
@@ -13,41 +15,42 @@ if (!OperatingSystem.IsWindows() ||
     return 2;
 }
 
-string stage = "provision synthetic TLS fixture";
+string stage = Begin("provision synthetic TLS fixture");
 try
 {
     using var identity = new BrowserTestIdentity();
     await using var server = await PairingServer.StartTestAsync(identity.Leaf, _ => Task.FromResult(true), TimeProvider.System);
     var address = new Uri(server.InviteUri.GetLeftPart(UriPartial.Authority));
     var launch = new BrowserTypeLaunchOptions { Channel = "msedge", Headless = true, Timeout = 20_000 };
-    using var playwright = await Playwright.CreateAsync();
+    using var playwright = await Playwright.CreateAsync().WaitAsync(TimeSpan.FromSeconds(12));
 
-    stage = "fresh Edge refuses the untrusted root";
-    await using (var clean = await playwright.Chromium.LaunchAsync(launch))
-    await using (var context = await clean.NewContextAsync())
-    {
-        var page = await context.NewPageAsync();
-        bool rejected = false;
-        try { await page.GotoAsync(address.AbsoluteUri, new() { Timeout = 12_000 }); }
-        catch (PlaywrightException ex) when (ex.Message.Contains("ERR_CERT_AUTHORITY_INVALID", StringComparison.Ordinal))
-        { rejected = true; }
-        Require(rejected);
-    }
+    stage = Begin("fresh Edge refuses the untrusted root");
+    await VerifyUntrustedAsync(playwright.Chromium, launch, address);
     Pass(stage);
 
-    using var rootStore = new X509Store(StoreName.Root, StoreLocation.CurrentUser);
+    // This supported Edge policy preserves normal browser TLS validation. It does not
+    // add anything to the Windows CA store or authorize any host besides the fixture.
+    const string edgePolicies = @"Software\Policies\Microsoft\Edge";
+    const string trustPolicy = "CACertificatesWithConstraints";
+    using var machinePolicies = Registry.LocalMachine.OpenSubKey(edgePolicies);
+    using var userPolicies = Registry.CurrentUser.CreateSubKey(edgePolicies, writable: true);
     bool temporaryTrustOwned = false;
+    var exactPolicy = JsonSerializer.Serialize(new[] { new
+    {
+        certificate = Convert.ToBase64String(identity.Root.RawData),
+        constraints = new { permitted_cidrs = new[] { "127.0.0.1/32" } }
+    } });
     try
     {
-        stage = "enroll only the unique temporary CI root";
-        rootStore.Open(OpenFlags.ReadWrite);
-        Require(!ContainsExactRoot(rootStore, identity.Root));
+        stage = Begin("enroll a temporary Edge-only loopback trust anchor");
+        Require(!HasValue(machinePolicies, trustPolicy) && !HasValue(userPolicies, trustPolicy));
+        userPolicies.SetValue(trustPolicy, exactPolicy, RegistryValueKind.String);
         temporaryTrustOwned = true;
-        rootStore.Add(identity.Root);
-        Require(ContainsExactRoot(rootStore, identity.Root));
+        userPolicies.Flush();
+        Require(StringComparer.Ordinal.Equals(userPolicies.GetValue(trustPolicy) as string, exactPolicy));
         Pass(stage);
 
-        stage = "fresh trusted Edge follows bundle invitation and clears fragment";
+        stage = Begin("fresh trusted Edge follows bundle invitation and clears fragment");
         await using var browser = await playwright.Chromium.LaunchAsync(launch);
         await using var phone = await browser.NewContextAsync(new()
         {
@@ -55,7 +58,7 @@ try
             IsMobile = true,
             HasTouch = true,
             ServiceWorkers = ServiceWorkerPolicy.Block
-        });
+        }).WaitAsync(TimeSpan.FromSeconds(12));
         int externalPageRequests = 0;
         string origin = address.GetLeftPart(UriPartial.Authority);
         await phone.RouteAsync("**/*", async route =>
@@ -65,7 +68,7 @@ try
                 await route.ContinueAsync();
             else { Interlocked.Increment(ref externalPageRequests); await route.AbortAsync(); }
         });
-        var page = await phone.NewPageAsync();
+        var page = await phone.NewPageAsync().WaitAsync(TimeSpan.FromSeconds(12));
         page.SetDefaultTimeout(12_000);
         var response = await page.GotoAsync(server.InviteUri.AbsoluteUri,
             new() { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = 12_000 });
@@ -76,7 +79,7 @@ try
         Require(cookie is { Secure: true, HttpOnly: true, SameSite: SameSiteAttribute.Strict, Path: "/" });
         Pass(stage);
 
-        stage = "phone and PC compare the same code and independently consent";
+        stage = Begin("phone and PC compare the same code and independently consent");
         string code = (await page.Locator("#code").TextContentAsync()) ?? "";
         var desktop = server.GetSnapshot();
         Require(desktop.Phase == "Verify" && code.Length == 8 && code == desktop.Code);
@@ -89,7 +92,7 @@ try
         await page.Locator("#chat").WaitForAsync(new() { State = WaitForSelectorState.Visible });
         Pass(stage);
 
-        stage = "real controls exchange exact synthetic Unicode in both directions";
+        stage = Begin("real controls exchange exact synthetic Unicode in both directions");
         const string fromPhone = "Kumusta 👋\nこんにちは";
         const string fromDesktop = "Hello from Windows • Cebu 🌊";
         await page.GetByLabel("Sample message (up to 240 characters)").FillAsync(fromPhone);
@@ -109,18 +112,20 @@ try
     {
         if (temporaryTrustOwned)
         {
-            var originalThumbprint = identity.Root.Thumbprint;
-            using var matches = new CertificateMatches(rootStore, identity.Root);
-            foreach (var match in matches.Values)
+            Console.WriteLine("START: remove the exact temporary Edge trust policy");
+            var current = userPolicies.GetValue(trustPolicy);
+            if (StringComparer.Ordinal.Equals(current as string, exactPolicy))
             {
-                if (!StringComparer.OrdinalIgnoreCase.Equals(match.Thumbprint, originalThumbprint))
-                    throw new InvalidOperationException("CI root mismatch.");
-                rootStore.Remove(match);
+                userPolicies.DeleteValue(trustPolicy);
+                userPolicies.Flush();
             }
-            if (ContainsExactRoot(rootStore, identity.Root)) throw new InvalidOperationException("CI root cleanup failed.");
-            Pass("temporary CI trust removed by exact thumbprint");
+            Require(!HasValue(userPolicies, trustPolicy));
+            Pass("exact temporary Edge trust policy removed");
         }
     }
+    stage = Begin("fresh Edge refuses the root after policy cleanup");
+    await VerifyUntrustedAsync(playwright.Chromium, launch, address);
+    Pass(stage);
     return 0;
 }
 catch (Exception ex)
@@ -131,10 +136,19 @@ catch (Exception ex)
     return 1;
 }
 
-static bool ContainsExactRoot(X509Store store, X509Certificate2 root)
+static bool HasValue(RegistryKey? key, string name) =>
+    key?.GetValueNames().Contains(name, StringComparer.OrdinalIgnoreCase) ?? false;
+
+static async Task VerifyUntrustedAsync(IBrowserType engine, BrowserTypeLaunchOptions launch, Uri address)
 {
-    using var matches = new CertificateMatches(store, root);
-    return matches.Values.Count != 0;
+    await using var browser = await engine.LaunchAsync(launch);
+    await using var context = await browser.NewContextAsync().WaitAsync(TimeSpan.FromSeconds(12));
+    var page = await context.NewPageAsync().WaitAsync(TimeSpan.FromSeconds(12));
+    bool rejected = false;
+    try { await page.GotoAsync(address.AbsoluteUri, new() { Timeout = 12_000 }); }
+    catch (PlaywrightException ex) when (ex.Message.Contains("ERR_CERT_AUTHORITY_INVALID", StringComparison.Ordinal))
+    { rejected = true; }
+    Require(rejected);
 }
 
 static void Require(bool success)
@@ -142,26 +156,13 @@ static void Require(bool success)
     if (!success) throw new InvalidOperationException("Browser check did not match its acceptance condition.");
 }
 
-static void Pass(string name) => Console.WriteLine("PASS: " + name);
-
-sealed class CertificateMatches : IDisposable
+static string Begin(string name)
 {
-    private readonly X509Certificate2Collection certificates;
-    public List<X509Certificate2> Values { get; }
-
-    public CertificateMatches(X509Store store, X509Certificate2 root)
-    {
-        certificates = store.Certificates;
-        Values = certificates.OfType<X509Certificate2>().Where(c =>
-            StringComparer.OrdinalIgnoreCase.Equals(c.Thumbprint, root.Thumbprint) &&
-            c.RawData.AsSpan().SequenceEqual(root.RawData)).ToList();
-    }
-
-    public void Dispose()
-    {
-        foreach (var cert in certificates) cert.Dispose();
-    }
+    Console.WriteLine("START: " + name);
+    return name;
 }
+
+static void Pass(string name) => Console.WriteLine("PASS: " + name);
 
 sealed class BrowserTestIdentity : IDisposable
 {

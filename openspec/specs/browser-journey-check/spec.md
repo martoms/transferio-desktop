@@ -12,11 +12,11 @@ The test SHALL open the real bundled phone page using a fresh browser profile an
 - **THEN** the secure page is rejected and no pairing payload is accepted
 
 #### Scenario: Both devices verify the displayed code
-- **WHEN** the isolated Windows runner explicitly trusts only the temporary test issuer, opens a fresh browser, and both the desktop fixture and browser confirm the same displayed number
+- **WHEN** the disposable Edge browser is given a temporary issuer policy limited to the exact loopback address, opens a fresh browser, and both the desktop fixture and browser confirm the same displayed number
 - **THEN** the bundled page can exchange synthetic text with the desktop and removes the invite from the browser address
 
 ### Requirement: Guarded validation
-The test SHALL refuse to run without all hosted-Windows guards, remove the exact temporary fixture root on exit, avoid permanent OS trust changes, and record no secret, private key, live invitation or message payload.
+The test SHALL refuse to run without all hosted-Windows guards, remove only the exact temporary browser policy on exit, avoid permanent OS trust changes, and record no secret, private key, live invitation or message payload.
 
 #### Scenario: Ordinary developer machine
 - **WHEN** the developer runs the browser check without explicit GitHub-hosted CI opt-in
