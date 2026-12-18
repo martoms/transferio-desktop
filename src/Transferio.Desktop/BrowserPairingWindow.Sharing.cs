@@ -18,7 +18,8 @@ public partial class BrowserPairingWindow
 {
     private readonly ObservableCollection<TransferRow> fileRows = [];
     private readonly HashSet<Guid> recordedText = [];
-    private readonly HashSet<Guid> recordedFiles = [];
+    private readonly HashSet<Guid> savingFileReceipts = [];
+    private readonly Dictionary<Guid, FileTransferSnapshot> queuedFileReceipts = [];
     private Task pendingHistory = Task.CompletedTask;
     private bool settingControls;
     private DateTimeOffset historyRetryAt;
@@ -99,8 +100,31 @@ public partial class BrowserPairingWindow
         AutoAccept.IsEnabled = ChooseFolder.IsEnabled && DesktopData.Settings.DownloadDirectory is not null;
     }
 
+    // Desktop-only final receipts outlive the network snapshots and are drained again after stop.
+    private void CaptureCompletedFiles(PairingServer? active, bool force = false)
+    {
+        if (active is not null)
+            foreach (var receipt in active.Transfers.DrainCompletedDesktopReceipts())
+            {
+                if (queuedFileReceipts.Count < HistoryStore.Capacity)
+                    queuedFileReceipts.TryAdd(receipt.Id, receipt);
+                else
+                    Feedback.Text = "Local history needs attention. The saved files are unchanged.";
+            }
+        if (!force && DateTimeOffset.UtcNow < historyRetryAt) return;
+        foreach (var file in queuedFileReceipts.Values.ToArray())
+        {
+            if (!savingFileReceipts.Add(file.Id)) continue;
+            var direction = file.Direction == "PhoneToPc" ? TransferDirection.Received : TransferDirection.Sent;
+            QueueHistory(() => DesktopData.History.AddFile(direction, file.Name, file.Size, file.SavedPath),
+                retry: () => { savingFileReceipts.Remove(file.Id); },
+                finished: () => { savingFileReceipts.Remove(file.Id); queuedFileReceipts.Remove(file.Id); });
+        }
+    }
+
     private void RefreshFiles(bool ready)
     {
+        CaptureCompletedFiles(server);
         var files = ready ? server?.Transfers.GetSnapshot() : null;
         if (files is null)
         {
@@ -112,12 +136,7 @@ public partial class BrowserPairingWindow
         {
             var row = fileRows.FirstOrDefault(x => x.Current.Id == file.Id);
             if (row is null) fileRows.Add(new TransferRow(file)); else row.Refresh(file);
-            if (file.State == "Complete" && DateTimeOffset.UtcNow >= historyRetryAt && recordedFiles.Add(file.Id))
-            {
-                var direction = file.Direction == "PhoneToPc" ? TransferDirection.Received : TransferDirection.Sent;
-                QueueHistory(() => DesktopData.History.AddFile(direction, file.Name, file.Size, file.SavedPath),
-                    () => recordedFiles.Remove(file.Id));
-            }
+
         }
         RenderFileActions();
     }
@@ -142,20 +161,21 @@ public partial class BrowserPairingWindow
         }
     }
 
-    private void QueueHistory(Action action, Action retry)
+    private void QueueHistory(Action action, Action retry, Action? finished = null)
     {
-        pendingHistory = SaveAfter(pendingHistory, action, retry);
+        pendingHistory = SaveAfter(pendingHistory, action, retry, finished);
     }
 
-    private async Task SaveAfter(Task prior, Action action, Action retry)
+    private async Task SaveAfter(Task prior, Action action, Action retry, Action? finished)
     {
         await prior;
-        try { await Task.Run(action); }
+        try { await Task.Run(action); finished?.Invoke(); }
         catch (Exception)
         {
             // Let the next render try again; never lose a saved file because its metadata failed.
             historyRetryAt = DateTimeOffset.UtcNow.AddSeconds(5);
-            if (!closing) { retry(); Feedback.Text = "Could not save history on this PC. The transfer result is unchanged."; }
+            retry();
+            if (!closing) { Feedback.Text = "Could not save history on this PC. The transfer result is unchanged."; }
         }
     }
 
@@ -304,6 +324,7 @@ public partial class BrowserPairingWindow
 
     private async void History_Click(object sender, RoutedEventArgs e)
     {
+        CaptureCompletedFiles(server, force: true);
         await pendingHistory;
         if (!closing) new HistoryWindow { Owner = this }.ShowDialog();
     }

@@ -4,6 +4,14 @@
 <body><main>
 <header><p class="brand">TRANSFERIO / LOCAL NETWORK</p><label class="theme">Theme <select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></header>
 <h1>Share with your PC</h1><p id="status" role="status">Checking your invitation…</p>
+<section id="manual" hidden aria-labelledby="manualTitle"><h2 id="manualTitle">Enter an invitation code</h2>
+<p id="manualHint">In the Windows app, enable the invitation code and type its eight digits here. Open only the trusted HTTPS address shown on that PC. Never continue through a certificate warning.</p>
+<form id="manualForm" method="post" autocomplete="off">
+<label for="manualCode">Eight-digit invitation code</label>
+<input id="manualCode" type="text" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="manualHint manualResult" required>
+<button id="manualSubmit" type="submit">Use invitation code</button>
+</form>
+<p id="manualResult" role="status"></p><p class="hint">After the invitation is accepted, compare a different verification code on both screens before sharing.</p></section>
 <section id="verify" hidden><h2>Compare this code</h2><p id="code" class="code"></p><p>Continue only if these digits match the Windows app.</p><button id="confirm">The codes match</button></section>
 <div id="chat" hidden>
 <nav aria-label="Share"><button id="filesTab" aria-pressed="true">Files</button><button id="textTab" aria-pressed="false">Text</button></nav>

@@ -243,9 +243,86 @@ await using (var shortLeaf = await PairingServer.StartTestAsync(serverCert, _ =>
     catch (HttpRequestException) { Console.WriteLine("PASS: expired leaf closed the listener"); }
 }
 
+await using (var manual = await PairingServer.StartTestAsync(serverCert, _ => Task.FromResult(true), new TestClock()))
+{
+    var address = manual.InvitationAddress;
+    Check(address.Scheme == "https" && address.Fragment.Length == 0 && manual.InviteUri.Fragment.Length > 0,
+        "manual invite uses the exact HTTPS address without putting code in URL");
+    using var phone = NewClient(trustedRoot);
+    using var another = NewClient(trustedRoot);
+    await ExpectStatus(phone, address, "api/claim-manual", new { code = "00000000" }, HttpStatusCode.Forbidden, "manual pairing is off by default");
+    var enabled = manual.EnableManualInvite();
+    Check(enabled is { Enabled: true, AttemptsRemaining: 5, Code.Length: 8 }, "native PC explicitly enables five manual attempts");
+    await ExpectStatus(phone, address, "api/claim-manual", new { code = enabled.Code }, HttpStatusCode.Forbidden,
+        "cross-origin manual claim cannot use a legitimate code", "https://other.invalid");
+    Check(manual.GetManualInvite().AttemptsRemaining == 5, "invalid Origin never reaches the manual attempt counter");
+    for (int failures = 1; failures <= 5; failures++)
+    {
+        var expected = manual.GetManualInvite().Code!;
+        var wrong = expected == "00000000" ? "99999999" : "00000000";
+        await ExpectStatus(failures % 2 == 0 ? another : phone, address, "api/claim-manual", new { code = wrong },
+            HttpStatusCode.Forbidden, "incorrect manual code denied");
+        if (failures == 2)
+            Check(manual.DisableManualInvite() && manual.EnableManualInvite().AttemptsRemaining == 3, "toggling does not reset manual counter");
+    }
+    Check(manual.EnableManualInvite() is { Enabled: false, AttemptsRemaining: 0 }, "global manual limit cannot be reset");
+    var token = manual.InviteUri.Fragment["#invite=".Length..];
+    await ExpectStatus(another, address, "api/claim", new { token }, HttpStatusCode.NoContent, "manual exhaustion leaves QR working");
+}
+
+await using (var manual = await PairingServer.StartTestAsync(serverCert, _ => Task.FromResult(true), new TestClock()))
+{
+    using var phone = NewClient(trustedRoot);
+    using var other = NewClient(trustedRoot);
+    var address = manual.InvitationAddress;
+    var code = manual.EnableManualInvite().Code!;
+    await ExpectStatus(phone, address, "api/claim-manual", new { code }, HttpStatusCode.NoContent, "manual code claims over real trusted TLS");
+    await ExpectStatus(other, address, "api/claim-manual", new { code }, HttpStatusCode.Forbidden, "manual invitation is single-use");
+    var token = manual.InviteUri.Fragment["#invite=".Length..];
+    await ExpectStatus(other, address, "api/claim", new { token }, HttpStatusCode.Forbidden, "manual claim consumes the matching QR");
+    var compare = manual.GetSnapshot();
+    var phoneState = await phone.GetFromJsonAsync<PairingSnapshot>(new Uri(address, "api/state"));
+    Check(compare.Phase == "Verify" && compare.Code != code && compare.Code == phoneState?.Code &&
+        !manual.SendFromDesktop("Not verified"), "manual claim still requires distinct mutual verification");
+    Check(manual.ConfirmDesktop(compare.Code!) && manual.GetSnapshot().Phase == "Verify", "PC alone cannot complete manual pairing");
+    await ExpectStatus(phone, address, "api/confirm", new { code = compare.Code }, HttpStatusCode.NoContent, "phone confirms matching code");
+    Check(manual.GetSnapshot().Phase == "Ready", "both consents are required for manual pairing");
+}
+
+var inviteTime = new TestClock();
+var extendible = new PairingSession(inviteTime, inviteTime.GetUtcNow().AddHours(2));
+var qrDeadline = extendible.GetInviteExpiresAt();
+var manualDeadline = extendible.EnableManualInvite().ExpiresAt;
+Check(extendible.ExtendInvite() && !extendible.ExtendInvite() &&
+    extendible.GetInviteExpiresAt()?.Subtract(qrDeadline.GetValueOrDefault()) <= TimeSpan.FromMinutes(2) &&
+    extendible.GetManualInvite().ExpiresAt == manualDeadline, "extend QR once; never extend the manual code");
+inviteTime.AdvanceElapsed(TimeSpan.FromMinutes(3.1));
+Check(extendible.DesktopSnapshot().Phase == "Waiting" && !extendible.EnableManualInvite().Enabled,
+    "expired manual code cannot revive during QR extension");
+inviteTime.AdvanceElapsed(TimeSpan.FromMinutes(2));
+Check(extendible.DesktopSnapshot().Phase == "Expired" && !extendible.ExtendInvite(),
+    "monotonic capped QR extension does not revive expired invitation");
+
+var activeTime = new TestClock();
+var boundedSession = new PairingSession(activeTime, activeTime.GetUtcNow().AddHours(2));
+var credential = boundedSession.Claim(boundedSession.InviteToken);
+var verification = boundedSession.DesktopSnapshot().Code;
+Check(credential is not null && boundedSession.ConfirmDesktop(verification) &&
+    boundedSession.ConfirmPhone(credential, verification), "fixture obtains ready session for hard-limit test");
+activeTime.Advance(TimeSpan.FromMinutes(-20));
+for (int i = 0; i < 4; i++)
+{
+    activeTime.AdvanceElapsed(TimeSpan.FromMinutes(14));
+    Check(boundedSession.KeepActive(credential), "authenticated activity renews idle time within hard lifetime");
+}
+activeTime.AdvanceElapsed(TimeSpan.FromMinutes(4));
+Check(boundedSession.DesktopSnapshot().Phase == "Expired" && !boundedSession.KeepActive(credential),
+    "one-hour monotonic hard expiry survives wall-clock rollback and repeated authenticated activity");
 sealed class TestClock : TimeProvider
 {
-    private long offset;
+    private long offset, elapsed;
     public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow.AddTicks(Interlocked.Read(ref offset));
+    public override long GetTimestamp() => base.GetTimestamp() + Interlocked.Read(ref elapsed);
     public void Advance(TimeSpan time) => Interlocked.Add(ref offset, time.Ticks);
+    public void AdvanceElapsed(TimeSpan time) => Interlocked.Add(ref elapsed, (long)(time.TotalSeconds * TimestampFrequency));
 }

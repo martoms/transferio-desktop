@@ -41,7 +41,26 @@
     <TextBlock Text="Scan from the phone's camera on the same private LAN. If HTTPS gives a warning, stop. This invitation is private, expires, and can be claimed once."/>
     <Image x:Name="InviteQr" Width="200" Height="200" HorizontalAlignment="Left" Stretch="Uniform" Margin="0,7" RenderOptions.BitmapScalingMode="NearestNeighbor" AutomationProperties.Name="Single-use private pairing QR code"/>
     <TextBlock Text="Alternative: select and copy the complete URL. Do not share it or use a synced clipboard."/>
-    <TextBox x:Name="InviteAddress" IsReadOnly="True" TextWrapping="Wrap" AutomationProperties.Name="Full invitation URL for manual entry"/>
+    <TextBox x:Name="InviteAddress" IsReadOnly="True" TextWrapping="Wrap" AutomationProperties.Name="Full one-time invitation URL including its private secret"/>
+    <TextBlock x:Name="InvitationClock" Margin="0,6,0,0" AutomationProperties.Name="Invitation time remaining"/>
+    <Button x:Name="ExtendInvitation" HorizontalAlignment="Left" Content="Add _2 minutes to QR invitation" Click="ExtendInvitation_Click" Margin="0,6,8,6"/>
+    <Expander Header="Enter the address and a code instead" Margin="0,6,0,0">
+     <StackPanel Margin="0,7,0,0">
+      <TextBlock Text="On the same private network, open this exact HTTPS address in your phone browser. Stop if you see a certificate warning."/>
+      <TextBox x:Name="ManualAddress" IsReadOnly="True" TextWrapping="Wrap" Margin="0,4,0,5" AutomationProperties.Name="Exact trusted HTTPS address, no entry code"/>
+      <WrapPanel>
+       <Button x:Name="CopyManualAddress" Content="_Copy address" Click="CopyManualAddress_Click"/>
+       <Button x:Name="GenerateManualCode" Content="_Generate entry code" Click="GenerateManualCode_Click"/>
+       <Button x:Name="DisableManualCode" Content="Turn code _off" Click="DisableManualCode_Click"/>
+      </WrapPanel>
+      <TextBlock x:Name="ManualStatus" AutomationProperties.LiveSetting="Polite" Text="No entry code has been issued."/>
+      <StackPanel x:Name="ManualSecret" Visibility="Collapsed">
+       <TextBox x:Name="ManualCode" IsReadOnly="True" FontFamily="Consolas" FontSize="23" AutomationProperties.Name="Temporary 8-digit entry code" Margin="0,5,0,2"/>
+       <TextBlock x:Name="ManualClock" AutomationProperties.Name="Entry code time and attempts remaining"/>
+       <TextBlock Text="Enter the code on the phone's address page. Keep it private. The digits you compare after pairing are a separate check."/>
+      </StackPanel>
+     </StackPanel>
+    </Expander>
    </StackPanel>
    <StackPanel x:Name="VerifyPanel" Visibility="Collapsed">
     <TextBlock Text="3. Compare both screens" Style="{StaticResource Step}"/>

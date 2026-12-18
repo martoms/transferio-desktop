@@ -13,6 +13,7 @@ public sealed class FileTransferStore : IAsyncDisposable
     private const string Incoming = "PhoneToPc", Outgoing = "PcToPhone";
     private readonly object gate = new();
     private readonly Dictionary<Guid, TransferEntry> entries = [];
+    private readonly HashSet<Guid> drainedReceipts = [];
     private readonly Func<bool> verified;
     private readonly string directory, spoolAnchor;
     private readonly bool useAppSpool;
@@ -35,6 +36,14 @@ public sealed class FileTransferStore : IAsyncDisposable
     public IReadOnlyList<FileTransferSnapshot> GetSnapshot()
     {
         lock (gate) return Active ? entries.Values.Where(x => x.State != "Preparing").Select(x => x.Snapshot()).ToArray() : [];
+    }
+
+    // Native-only history ingest. Browser endpoints always use the live verified snapshot instead.
+    public IReadOnlyList<FileTransferSnapshot> DrainCompletedDesktopReceipts()
+    {
+        lock (gate)
+            return entries.Values.Where(e => e.State == "Complete" && drainedReceipts.Add(e.Id))
+                .Select(e => e.Snapshot() with { SourceFingerprint = null }).ToArray();
     }
 
     internal FileTransferSnapshot? Find(Guid id)
