@@ -38,7 +38,7 @@ try
     var exactPolicy = JsonSerializer.Serialize(new[] { new
     {
         certificate = Convert.ToBase64String(identity.Root.RawData),
-        constraints = new { permitted_cidrs = new[] { "127.0.0.1/32" } }
+        constraints = new { permitted_cidrs = new[] { "127.0.0.1/32" }, permitted_dns_names = new[] { "transferio-ci.invalid" } }
     } });
     try
     {
