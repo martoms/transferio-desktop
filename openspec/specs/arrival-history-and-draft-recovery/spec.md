@@ -1,5 +1,8 @@
 # arrival-history-and-draft-recovery Specification
 
+## Purpose
+Reveal newly received transfers without exposing private details or interrupting input. Recover an unsent draft only in the original verified phone session.
+
 ## Requirements
 ### Requirement: Visible incoming history without stealing focus
 A newly completed incoming transfer SHALL make its native history visible on the relevant category when history is not already visible. New arrivals SHALL not activate the owner, interrupt preview/audio, change an already-open category or selection, or reopen due to duplicated events or an initial history load.

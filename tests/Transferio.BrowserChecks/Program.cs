@@ -108,7 +108,12 @@ try
         Require(Volatile.Read(ref externalPageRequests) == 0);
         Pass(stage);
 
-        stage = Begin("an authenticated tab only stores encrypted draft bytes and restores them without sending");
+        stage = Begin("fresh authenticated page loads the draft key only when needed");
+        // The earlier text send already imported a key into that page's memory. Reload to observe a
+        // fresh, genuine application fetch rather than waiting for a second fetch from the same page.
+        await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.Locator("#chat").WaitForAsync(new() { State = WaitForSelectorState.Visible });
+        await page.Locator("#textTab").ClickAsync();
         const string sampleDraft = "Unsent synthetic draft 123.";
         const string draftSlot = "transferio.draft.v1";
         int messagesBeforeDraft = server.GetSnapshot().Messages.Count;
@@ -116,6 +121,9 @@ try
         var draftKeyResponse = await page.RunAndWaitForResponseAsync(
             () => draft.FillAsync(sampleDraft), r => r.Url == origin + "/api/draft-key" && r.Request.Method == "GET");
         Require(draftKeyResponse.Status == 200);
+        Pass(stage);
+
+        stage = Begin("browser draft storage contains ciphertext but neither the draft nor its key");
         using (var draftKeyBody = JsonDocument.Parse(await draftKeyResponse.BodyAsync()))
         {
             string fixtureDraftKey = draftKeyBody.RootElement.GetProperty("key").GetString() ?? "";
@@ -131,11 +139,17 @@ try
         await page.Locator("#filesTab").ClickAsync();
         await page.Locator("#textTab").ClickAsync();
         Require(await draft.InputValueAsync() == sampleDraft);
+        Pass(stage);
+
+        stage = Begin("same authenticated tab restores the unsent draft after reload without sending");
         await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.Locator("#chat").WaitForAsync(new() { State = WaitForSelectorState.Visible });
         await page.Locator("#textTab").ClickAsync();
         await page.WaitForFunctionAsync("text => document.querySelector('#draft').value===text", sampleDraft);
         Require(server.GetSnapshot().Messages.Count == messagesBeforeDraft);
+        Pass(stage);
+
+        stage = Begin("clearing the draft removes the stored ciphertext");
         await draft.FillAsync(string.Empty);
         Require(await page.EvaluateAsync<bool>("slot => sessionStorage.getItem(slot) === null", draftSlot));
         await page.Locator("#theme").SelectOptionAsync("dark");
