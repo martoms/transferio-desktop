@@ -1,33 +1,20 @@
 <!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
-  <link rel="stylesheet" href="/site.css">
-  <script src="/app.js" defer></script>
-  <title>Transferio: private Wi-Fi session</title>
-</head>
-<body>
-<main>
-  <p class="brand">TRANSFERIO / PRIVATE WI-FI</p>
-  <h1>Connect to your PC</h1>
-  <p>Use this test session on a private network. Send only sample text, not personal information.</p>
-  <p id="status" role="status">Checking the invitation…</p>
-  <section id="verify" hidden>
-    <h2>Compare this code</h2>
-    <p id="code" class="code"></p>
-    <p>Only continue if the exact same code appears on the Transferio window on your PC.</p>
-    <button id="confirm" type="button">The codes match</button>
-  </section>
-  <section id="chat" hidden>
-    <h2>Test messages</h2>
-    <ul id="messages" aria-live="polite"></ul>
-    <label for="draft">Sample message (up to 240 characters)</label>
-    <textarea id="draft" rows="3" maxlength="240"></textarea>
-    <button id="send" type="button">Send to PC</button>
-  </section>
-  <noscript>Enable JavaScript to use a Transferio session. All scripts are bundled with the Windows app.</noscript>
-</main>
-</body>
-</html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">
+<title>Transferio · Private sharing</title><link rel="stylesheet" href="/site.css"><script defer src="/app.js"></script></head>
+<body><main>
+<header><p class="brand">TRANSFERIO / LOCAL NETWORK</p><label class="theme">Theme <select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></header>
+<h1>Share with your PC</h1><p id="status" role="status">Checking your invitation…</p>
+<section id="verify" hidden><h2>Compare this code</h2><p id="code" class="code"></p><p>Continue only if these digits match the Windows app.</p><button id="confirm">The codes match</button></section>
+<div id="chat" hidden>
+<nav aria-label="Share"><button id="filesTab" aria-pressed="true">Files</button><button id="textTab" aria-pressed="false">Text</button></nav>
+<section id="filesPane"><h2>Share files</h2><label id="drop" for="files">Choose files or drop them here<input id="files" type="file" multiple></label><p class="hint">Keep both devices open. After a refresh, choose the same original file to resume. Each file may be up to 128 MiB.</p>
+<label><input id="auto" type="checkbox"> Automatically accept new files from this verified PC</label><p class="hint">Downloads may prompt for permission. Changing this setting does not decide existing offers.</p>
+<ul id="transfers" aria-label="Transfer queue"></ul></section>
+<section id="textPane" hidden><h2>Send text</h2><label for="draft">Message to PC</label><textarea id="draft" rows="4" maxlength="8000" placeholder="Type or paste text"></textarea><button id="send">Send to PC</button> <small>Ctrl or ⌘ + Enter · unsent drafts stay in this page</small><p id="delivery" role="status"></p><ul id="messages" aria-label="Current conversation"></ul></section>
+</div>
+<details id="history"><summary>Transfer history <span id="counts"></span></summary><div class="tabs"><button id="hf" aria-pressed="true">Files</button><button id="ht" aria-pressed="false">Text</button></div><p class="hint">This tab keeps up to 100 recent entries in memory. Refresh restores only items still in the verified PC session. Removing an entry does not delete a file.</p><ul id="entries"></ul></details>
+<p id="notice" role="status"></p>
+<footer><button id="disconnect" hidden>Disconnect</button> <button id="reset">Start over</button></footer>
+<dialog id="viewer" aria-labelledby="vtitle"><h2 id="vtitle">File preview</h2><div id="preview"></div><button id="closePreview">Close</button></dialog>
+<noscript>JavaScript is needed to share. The Windows app bundles all scripts and styles.</noscript>
+</main></body></html>

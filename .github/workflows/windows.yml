@@ -37,6 +37,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet run --project tests/Transferio.Checks/Transferio.Checks.csproj -c Release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --project tests/Transferio.FileChecks/Transferio.FileChecks.csproj -c Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet run --project tests/Transferio.HistoryChecks/Transferio.HistoryChecks.csproj -c Release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet run --project tests/Transferio.TrustChecks/Transferio.TrustChecks.csproj -c Release
@@ -44,7 +46,7 @@ jobs:
           dotnet run --project tests/Transferio.PairingChecks/Transferio.PairingChecks.csproj -c Release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Verify the real offline browser interface on the hosted Windows runner
-        timeout-minutes: 4
+        timeout-minutes: 6
         if: steps.source.outputs.available == 'true'
         shell: pwsh
         env:

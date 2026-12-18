@@ -95,18 +95,105 @@ try
         stage = Begin("real controls exchange exact synthetic Unicode in both directions");
         const string fromPhone = "Kumusta 👋\nこんにちは";
         const string fromDesktop = "Hello from Windows • Cebu 🌊";
-        await page.GetByLabel("Sample message (up to 240 characters)").FillAsync(fromPhone);
+        await page.Locator("#textTab").ClickAsync();
+        await page.GetByLabel("Message to PC").FillAsync(fromPhone);
         var sent = await page.RunAndWaitForResponseAsync(
             () => page.GetByRole(AriaRole.Button, new() { Name = "Send to PC", Exact = true }).ClickAsync(),
             r => r.Url == origin + "/api/send" && r.Request.Method == "POST");
-        Require(sent.Status == 204 && server.GetSnapshot().Messages.SequenceEqual(
-            new[] { new DemoMessage("Phone", fromPhone) }));
+        Require(sent.Status == 204 && server.GetSnapshot().Messages.Any(m => m.Sender == "Phone" && m.Text == fromPhone));
         Require(server.SendFromDesktop(fromDesktop));
         await page.Locator("#messages li").Nth(1).WaitForAsync(new() { State = WaitForSelectorState.Visible });
-        Require((await page.Locator("#messages li").AllTextContentsAsync()).SequenceEqual(
+        Require((await page.Locator("#messages li .message").AllTextContentsAsync()).SequenceEqual(
             new[] { "Phone: " + fromPhone, "PC: " + fromDesktop }));
         Require(Volatile.Read(ref externalPageRequests) == 0);
         Pass(stage);
+
+        stage = Begin("private draft survives tab switching, but reload never restores plaintext from the LAN origin");
+        await page.GetByLabel("Message to PC").FillAsync("unsent fixture draft");
+        await page.Locator("#filesTab").ClickAsync(); await page.Locator("#textTab").ClickAsync();
+        Require(await page.GetByLabel("Message to PC").InputValueAsync()=="unsent fixture draft");
+        await page.ReloadAsync(new() { WaitUntil=WaitUntilState.DOMContentLoaded });
+        await page.Locator("#chat").WaitForAsync(new() { State=WaitForSelectorState.Visible });
+        await page.Locator("#textTab").ClickAsync();
+        Require(await page.GetByLabel("Message to PC").InputValueAsync()=="");
+        Require(await page.EvaluateAsync<bool>("sessionStorage.length === 0 && Object.keys(localStorage).every(k => k === 'transferio.theme')"));
+        await page.Locator("#theme").SelectOptionAsync("dark");
+        Require(await page.Locator("html").GetAttributeAsync("data-theme")=="dark");
+        Pass(stage);
+
+        stage = Begin("actual file input, authenticated chunk resume after refresh, and safe PC save");
+        var directory=Path.Combine(Path.GetTempPath(),"Transferio-browser-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            byte[] sample=new byte[1024*1024+79]; for(int i=0;i<sample.Length;i++)sample[i]=(byte)(i%251);
+            await page.Locator("#filesTab").ClickAsync();
+            // Let Edge send the first block, including its real TLS policy. Drop only the next block
+            // and hold the interruption until a fresh page has seen the authenticated saved offset.
+            const int firstBlockSize = 1024 * 1024;
+            var secondChunk = new System.Text.RegularExpressions.Regex(
+                "^" + System.Text.RegularExpressions.Regex.Escape(origin) + @"/api/files/[^/]+/chunk\?offset=1048576$");
+            int interruptionSeen = 0;
+            await phone.RouteAsync(secondChunk, async route =>
+            {
+                Interlocked.Exchange(ref interruptionSeen, 1);
+                await route.AbortAsync();
+            });
+            await page.Locator("#files").SetInputFilesAsync(new FilePayload
+                { Name = "fixture-upload.bin", MimeType = "application/octet-stream", Buffer = sample });
+            await WaitUntil(() => server.Transfers.GetSnapshot().Any(x => x.Name == "fixture-upload.bin" && x.State == "Offered"));
+            var inbound = server.Transfers.GetSnapshot().Single(x => x.Name == "fixture-upload.bin");
+            Pass(stage);
+
+            stage = Begin("desktop reserves the safe destination and accepts fixture upload");
+            Require(await server.Transfers.AcceptFromPhoneAsync(inbound.Id, directory));
+            Pass(stage);
+
+            stage = Begin("real Edge commits exactly one MiB before the next block is interrupted");
+            await WaitUntil(() => server.Transfers.GetSnapshot().Any(x =>
+                x.Id == inbound.Id && x.State == "Accepted" && x.Offset == firstBlockSize));
+            await WaitUntil(() => Volatile.Read(ref interruptionSeen) != 0);
+            Pass(stage);
+
+            stage = Begin("fresh page sees paused transfer and reselects the same source");
+            await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await page.Locator("#chat").WaitForAsync(new() { State = WaitForSelectorState.Visible });
+            await page.GetByText("If recovery does not resume, choose the same file again. Its contents must match.").WaitForAsync();
+            await phone.UnrouteAsync(secondChunk);
+            await page.Locator("#files").SetInputFilesAsync(new FilePayload
+                { Name = "fixture-upload.bin", MimeType = "application/octet-stream", Buffer = sample });
+            Pass(stage);
+
+            stage = Begin("verified source resumes original transfer and saves identical bytes");
+            await WaitUntil(() => server.Transfers.GetSnapshot().Any(x => x.Id == inbound.Id && x.State == "Complete"));
+            Require(File.ReadAllBytes(Path.Combine(directory, "fixture-upload.bin")).SequenceEqual(sample));
+            Pass(stage);
+
+            stage=Begin("manual browser decision survives auto-accept toggle and download contains exact bytes");
+            Require(!await page.Locator("#auto").IsCheckedAsync());
+            string source=Path.Combine(directory,"pc-source.txt");
+            byte[] reply=System.Text.Encoding.UTF8.GetBytes("Only fixture text.");
+            await File.WriteAllBytesAsync(source,reply);
+            var outgoing=await server.Transfers.OfferFromDesktopAsync(source) ?? throw new InvalidOperationException();
+            var transfer=page.Locator("#transfers li").Filter(new(){ HasText="pc-source.txt" });
+            await transfer.GetByRole(AriaRole.Button,new(){Name="Accept and download",Exact=true}).WaitForAsync();
+            await page.Locator("#auto").CheckAsync();
+            await page.GetByText("Only future file offers will be accepted automatically.",new(){Exact=true}).WaitForAsync();
+            Require(server.Transfers.GetSnapshot().Single(x=>x.Id==outgoing.Id).State=="Offered");
+            var received=await page.RunAndWaitForDownloadAsync(()=>transfer.GetByRole(AriaRole.Button,new(){Name="Accept and download",Exact=true}).ClickAsync());
+            string saved=Path.Combine(directory,"received-test.bin");await received.SaveAsAsync(saved);
+            Require(File.ReadAllBytes(saved).SequenceEqual(reply));
+            await page.Locator("#hf").ClickAsync();
+            var entry=page.Locator("#entries li").Filter(new(){HasText="pc-source.txt"});
+            await entry.GetByRole(AriaRole.Button,new(){Name="Preview",Exact=true}).ClickAsync();
+            await page.GetByText("Only fixture text.",new(){Exact=true}).WaitForAsync();
+            await page.Locator("#closePreview").ClickAsync();
+            await entry.GetByRole(AriaRole.Button,new(){Name="Remove from history",Exact=true}).ClickAsync();
+            Require(File.Exists(saved));
+            Require(Volatile.Read(ref externalPageRequests)==0);
+            Pass(stage);
+        }
+        finally{Directory.Delete(directory,recursive:true);}
     }
     finally
     {
@@ -151,6 +238,11 @@ static async Task VerifyUntrustedAsync(IBrowserType engine, BrowserTypeLaunchOpt
     Require(rejected);
 }
 
+static async Task WaitUntil(Func<bool> predicate)
+{
+    var until=DateTime.UtcNow.AddSeconds(20);
+    while(!predicate()){ if(DateTime.UtcNow>=until)throw new TimeoutException(); await Task.Delay(75); }
+}
 static void Require(bool success)
 {
     if (!success) throw new InvalidOperationException("Browser check did not match its acceptance condition.");

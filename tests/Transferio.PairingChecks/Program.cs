@@ -145,13 +145,27 @@ await using (var app = await PairingServer.StartTestAsync(serverCert, _ => Task.
     Check(app.GetSnapshot().Phase == "Verify" && !app.SendFromDesktop("Early content"), "one confirmation is insufficient");
     Check(app.ConfirmDesktop(first.Code!) && app.GetSnapshot().Phase == "Ready", "mutual consent completes pairing");
     await ExpectStatus(other, localPage, "api/send", message, HttpStatusCode.Unauthorized, "third device cannot write after consent");
-    await ExpectStatus(phone, localPage, "api/send", new { id = Guid.NewGuid(), text = new string('x', 241) }, HttpStatusCode.Conflict, "validation rejects oversized message");
+    await ExpectStatus(phone, localPage, "api/send", new { id = Guid.NewGuid(), text = new string('x', 8001) }, HttpStatusCode.Conflict, "validation rejects oversized message");
     await ExpectStatus(phone, localPage, "api/send", message, HttpStatusCode.NoContent, "phone sends sample text");
     await ExpectStatus(phone, localPage, "api/send", message, HttpStatusCode.NoContent, "same request can retry safely");
     Check(app.SendFromDesktop("Test from PC"), "PC sends sample text");
     var transcript = await phone.GetFromJsonAsync<PairingSnapshot>(new Uri(localPage, "api/state"));
-    Check(transcript?.Messages.SequenceEqual(new[] { new DemoMessage("Phone", "Test from phone"), new DemoMessage("PC", "Test from PC") }) == true &&
-        app.GetSnapshot().Messages.SequenceEqual(transcript.Messages), "two-way text exactly once");
+    Check(transcript is not null && transcript.Messages.Count == 2 &&
+        transcript.Messages[0].Text == "Test from phone" && transcript.Messages[0].Id == message.id &&
+        transcript.Messages[1].Text == "Test from PC" && transcript.Messages[1].Id != Guid.Empty &&
+        transcript.Messages.All(m => !m.Delivered && m.ReceivedAt != default) &&
+        app.GetSnapshot().Messages.SequenceEqual(transcript.Messages), "two-way text exactly once; polling is not a receipt");
+    var desktopId = transcript!.Messages[1].Id;
+    await ExpectStatus(phone, localPage, "api/messages/ack", new { ids = new[] { desktopId, message.id } }, HttpStatusCode.Conflict, "invalid whole batch cannot mark either message delivered");
+    await ExpectStatus(other, localPage, "api/messages/ack", new { ids = new[] { desktopId } }, HttpStatusCode.Unauthorized, "third device cannot acknowledge text");
+    Check(app.AcknowledgeDesktopMessages(new[] { message.id }) && !app.AcknowledgeDesktopMessages(new[] { desktopId }), "PC alone acknowledges received phone text");
+    await ExpectStatus(phone, localPage, "api/messages/ack", new { ids = new[] { desktopId } }, HttpStatusCode.NoContent, "phone confirms receipt of PC text");
+    await ExpectStatus(phone, localPage, "api/messages/ack", new { ids = new[] { desktopId } }, HttpStatusCode.NoContent, "receipt may safely retry");
+    Check(app.GetSnapshot().Messages.All(m => m.Delivered), "receipts reflect actual peer acknowledgements");
+    var longerText = "First line\n" + new string('\u65E5', 5000);
+    await ExpectStatus(phone, localPage, "api/send", new { id = Guid.NewGuid(), text = longerText }, HttpStatusCode.NoContent, "bounded longer multiline Unicode");
+    Check(app.GetSnapshot().Messages.Last().Text == longerText, "longer multiline Unicode preserved exactly");
+
     Volatile.Write(ref privateNetwork, 0);
     try
     {

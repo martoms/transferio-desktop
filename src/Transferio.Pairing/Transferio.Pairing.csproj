@@ -8,6 +8,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <InternalsVisibleTo Include="Transferio.PairingChecks" />
     <InternalsVisibleTo Include="Transferio.BrowserChecks" />
+    <InternalsVisibleTo Include="Transferio.FileChecks" />
     <EmbeddedResource Include="Pages/index.html" LogicalName="Transferio.Pairing.index.html" />
     <EmbeddedResource Include="Pages/site.css" LogicalName="Transferio.Pairing.site.css" />
     <EmbeddedResource Include="Pages/app.js" LogicalName="Transferio.Pairing.app.js" />

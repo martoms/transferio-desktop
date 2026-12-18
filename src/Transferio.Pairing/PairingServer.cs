@@ -11,10 +11,12 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Transferio.Pairing.Transfers;
 
 namespace Transferio.Pairing;
 
@@ -28,12 +30,14 @@ public sealed class PairingServer : IAsyncDisposable
     private readonly Task monitor;
     private int disposed, hostReleased;
     public Uri InviteUri { get; }
+    public FileTransferStore Transfers { get; }
 
     private PairingServer(WebApplication app, PairingSession session, Uri address, Func<CancellationToken, Task<bool>> allowed,
-        TimeProvider clock, DateTimeOffset certificateExpiresAt)
+        TimeProvider clock, DateTimeOffset certificateExpiresAt, FileTransferStore transfers)
     {
         this.app = app;
         this.session = session;
+        Transfers = transfers;
         InviteUri = new UriBuilder(address) { Fragment = "invite=" + session.InviteToken }.Uri;
         monitor = Monitor(allowed, clock, certificateExpiresAt);
     }
@@ -41,6 +45,7 @@ public sealed class PairingServer : IAsyncDisposable
     public PairingSnapshot GetSnapshot() => session.DesktopSnapshot();
     public bool ConfirmDesktop(string code) => session.ConfirmDesktop(code);
     public bool SendFromDesktop(string text) => session.SendFromDesktop(text);
+    public bool AcknowledgeDesktopMessages(IReadOnlyList<Guid> ids) => session.AcknowledgeFromDesktop(ids);
 
     public static Task<PairingServer> StartAsync(IPAddress bindAddress, X509Certificate2 serverCertificate,
         Func<CancellationToken, Task<bool>> networkAllowed, CancellationToken cancellationToken = default,
@@ -113,6 +118,7 @@ public sealed class PairingServer : IAsyncDisposable
             throw new InvalidOperationException("The selected private network is unavailable.");
         var certificateExpiresAt = new DateTimeOffset(certificate.NotAfter.ToUniversalTime());
         var session = new PairingSession(clock, certificateExpiresAt);
+        var transfers = new FileTransferStore(() => session.DesktopSnapshot().Phase == "Ready");
         var assets = new Dictionary<string, (byte[], string)>(StringComparer.Ordinal)
         {
             ["/"] = (Asset("index.html"), "text/html; charset=utf-8"),
@@ -159,7 +165,7 @@ public sealed class PairingServer : IAsyncDisposable
             resp.Headers["X-Content-Type-Options"] = "nosniff";
             resp.Headers["Referrer-Policy"] = "no-referrer";
             resp.Headers["Content-Security-Policy"] =
-                "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+                "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src blob:; media-src blob:; frame-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
             if (!req.IsHttps || req.Host.Value != host || ctx.Connection.RemoteIpAddress is not { } remote || !allowPeer(remote))
             {
                 resp.StatusCode = 403;
@@ -183,6 +189,12 @@ public sealed class PairingServer : IAsyncDisposable
                 return;
             }
             var credential = req.Cookies[CookieName];
+            if (req.Path.StartsWithSegments("/api/files"))
+            {
+                await FileTransport.HandleAsync(ctx, origin, transfers, session.PhoneSnapshot(credential)?.Phase == "Ready",
+                    () => { session.KeepActive(credential); });
+                return;
+            }
             if (HttpMethods.IsGet(req.Method) && req.Path == "/api/state")
             {
                 var snapshot = session.PhoneSnapshot(credential);
@@ -191,7 +203,8 @@ public sealed class PairingServer : IAsyncDisposable
                 return;
             }
             if (!HttpMethods.IsPost(req.Method) ||
-                (req.Path != "/api/claim" && req.Path != "/api/confirm" && req.Path != "/api/send"))
+                (req.Path != "/api/claim" && req.Path != "/api/confirm" && req.Path != "/api/send"
+                && req.Path != "/api/messages/ack" && req.Path != "/api/disconnect"))
             {
                 resp.StatusCode = 404;
                 return;
@@ -218,13 +231,27 @@ public sealed class PairingServer : IAsyncDisposable
             }
             if (session.PhoneSnapshot(credential) is null) { resp.StatusCode = 401; return; }
             bool accepted;
-            if (req.Path == "/api/confirm")
+            if (req.Path == "/api/disconnect")
+            {
+                accepted = session.DisconnectPhone(credential);
+                if (accepted) resp.OnCompleted(() => { app.Lifetime.StopApplication(); return Task.CompletedTask; });
+            }
+            else if (req.Path == "/api/messages/ack")
+            {
+                if (ctx.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } bounded)
+                    bounded.MaxRequestBodySize = 8 * 1024;
+                var input = await Read<MessageAck>(ctx);
+                accepted = input?.Ids is { Length: > 0 and <= 128 } ids && session.AcknowledgeFromPhone(credential, ids);
+            }
+            else if (req.Path == "/api/confirm")
             {
                 var input = await Read<Confirm>(ctx);
                 accepted = session.ConfirmPhone(credential, input?.Code);
             }
             else
             {
+                if (ctx.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } bounded)
+                    bounded.MaxRequestBodySize = 64 * 1024;
                 var input = await Read<Send>(ctx);
                 accepted = input is not null && session.SendFromPhone(credential, input.Id, input.Text);
             }
@@ -237,7 +264,7 @@ public sealed class PairingServer : IAsyncDisposable
             var address = new Uri(feature?.Addresses.Single() ?? throw new InvalidOperationException("No listener bound."));
             if (address.Scheme != "https" || address.Host != ip.ToString() || address.Port <= 0 ||
                 (port != 0 && address.Port != port)) throw new InvalidOperationException("Unexpected listener.");
-            return new PairingServer(app, session, address, allowed, clock, certificateExpiresAt);
+            return new PairingServer(app, session, address, allowed, clock, certificateExpiresAt, transfers);
         }
         catch
         {
@@ -259,7 +286,7 @@ public sealed class PairingServer : IAsyncDisposable
             {
                 var remaining = certificateExpiresAt - clock.GetUtcNow();
                 if (remaining <= TimeSpan.Zero || app.Lifetime.ApplicationStopping.IsCancellationRequested ||
-                    session.DesktopSnapshot().Phase is "Expired") return;
+                    session.DesktopSnapshot().Phase is "Expired" or "Stopped") return;
                 await Task.Delay(remaining < interval ? remaining : interval, until);
                 remaining = certificateExpiresAt - clock.GetUtcNow();
                 if (remaining <= TimeSpan.Zero || app.Lifetime.ApplicationStopping.IsCancellationRequested) return;
@@ -316,12 +343,17 @@ public sealed class PairingServer : IAsyncDisposable
     private async Task ReleaseHostAsync()
     {
         if (Interlocked.Exchange(ref hostReleased, 1) != 0) return;
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        try { await app.StopAsync(deadline.Token); }
-        finally { await app.DisposeAsync(); }
+        try { await Transfers.DisposeAsync(); }
+        finally
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            try { await app.StopAsync(deadline.Token); }
+            finally { await app.DisposeAsync(); }
+        }
     }
 
     private sealed record Claim(string? Token);
     private sealed record Confirm(string? Code);
     private sealed record Send(Guid Id, string? Text);
+    private sealed record MessageAck(Guid[]? Ids);
 }
