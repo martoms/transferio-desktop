@@ -37,6 +37,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet run --project tests/Transferio.Checks/Transferio.Checks.csproj -c Release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --project tests/Transferio.HistoryChecks/Transferio.HistoryChecks.csproj -c Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet run --project tests/Transferio.TrustChecks/Transferio.TrustChecks.csproj -c Release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet run --project tests/Transferio.PairingChecks/Transferio.PairingChecks.csproj -c Release
