@@ -1,0 +1,72 @@
+name: Windows desktop
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check source and requested ref
+        id: source
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:GITHUB_REF -ne 'refs/heads/develop') {
+            throw 'Run the manual build on develop.'
+          }
+          if (-not (Test-Path 'src/Transferio.Desktop/Transferio.Desktop.csproj')) {
+            if ($env:GITHUB_EVENT_NAME -eq 'pull_request' -and $env:GITHUB_BASE_REF -eq 'main' -and $env:GITHUB_HEAD_REF -eq 'build/register-windows-workflow' -and -not (Test-Path 'src')) {
+              Write-Host 'Registration check only: product is not in the bootstrap PR.'
+              exit 0
+            }
+            throw 'Desktop project missing.'
+          }
+          'available=true' >> $env:GITHUB_OUTPUT
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        if: steps.source.outputs.available == 'true'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and check Windows source
+        if: steps.source.outputs.available == 'true'
+        shell: pwsh
+        run: |
+          dotnet build src/Transferio.Desktop/Transferio.Desktop.csproj -c Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --project tests/Transferio.Checks/Transferio.Checks.csproj -c Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Publish and smoke-test the packaged executable
+        if: steps.source.outputs.available == 'true'
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'Transferio'
+          dotnet publish src/Transferio.Desktop/Transferio.Desktop.csproj -c Release -r win-x64 --self-contained true -o $out -p:DebugType=None -p:DebugSymbols=false
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exe = Join-Path $out 'Transferio.exe'
+          if (-not (Test-Path $exe)) { throw 'Published Transferio.exe missing.' }
+          $p = Start-Process -FilePath $exe -ArgumentList '--self-test' -PassThru -WorkingDirectory $out
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'Packaged app self-test timed out.' }
+          if ($p.ExitCode -ne 0) { throw ('Packaged app self-test failed: ' + $p.ExitCode) }
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            $art = Join-Path $env:RUNNER_TEMP 'deliverables'
+            New-Item -ItemType Directory $art | Out-Null
+            $name = 'Transferio-win-x64-' + $env:GITHUB_SHA.Substring(0,12) + '.zip'
+            $zip = Join-Path $art $name
+            Compress-Archive -Path (Join-Path $out '*') -DestinationPath $zip
+            $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+            ($hash + '  ' + $name) | Set-Content (Join-Path $art 'SHA256SUMS.txt') -Encoding ascii
+            ('Commit: ' + $env:GITHUB_SHA + '. Windows x64 ZIP SHA-256: ' + $hash) >> $env:GITHUB_STEP_SUMMARY
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name == 'workflow_dispatch' && steps.source.outputs.available == 'true'
+        with:
+          name: Transferio-win-x64-${{ github.sha }}
+          path: ${{ runner.temp }}/deliverables/
+          if-no-files-found: error
+          retention-days: 14
