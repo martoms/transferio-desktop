@@ -22,10 +22,6 @@ jobs:
             throw 'Run the manual build on develop.'
           }
           if (-not (Test-Path 'src/Transferio.Desktop/Transferio.Desktop.csproj')) {
-            if ($env:GITHUB_EVENT_NAME -eq 'pull_request' -and $env:GITHUB_BASE_REF -eq 'main' -and $env:GITHUB_HEAD_REF -eq 'build/register-windows-workflow' -and -not (Test-Path 'src')) {
-              Write-Host 'Registration check only: product is not in the bootstrap PR.'
-              exit 0
-            }
             throw 'Desktop project missing.'
           }
           'available=true' >> $env:GITHUB_OUTPUT
@@ -53,12 +49,31 @@ jobs:
           $p = Start-Process -FilePath $exe -ArgumentList '--self-test' -PassThru -WorkingDirectory $out
           if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'Packaged app self-test timed out.' }
           if ($p.ExitCode -ne 0) { throw ('Packaged app self-test failed: ' + $p.ExitCode) }
-          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+          & {
+            Copy-Item -LiteralPath 'LICENSE' -Destination (Join-Path $out 'LICENSE-Transferio.txt')
+            $notices = Join-Path $out 'notices'
+            New-Item -ItemType Directory -Force $notices | Out-Null
+            $cache = (dotnet nuget locals global-packages --list) -replace '^global-packages:\s*',''
+            foreach ($id in @('microsoft.netcore.app.runtime.win-x64','microsoft.windowsdesktop.app.runtime.win-x64','microsoft.aspnetcore.app.runtime.win-x64')) {
+              $packDir = Join-Path $cache.Trim() $id
+              if (Test-Path $packDir) {
+                foreach ($pack in Get-ChildItem $packDir -Directory) {
+                  foreach ($f in Get-ChildItem $pack.FullName -File | Where-Object { $_.Name -match '^(LICEN[CS]E|THIRD[-_ ]PARTY|NOTICE)' }) {
+                    Copy-Item $f.FullName (Join-Path $notices ($id + '-' + $pack.Name + '-' + $f.Name))
+                  }
+                }
+              }
+            }
             $art = Join-Path $env:RUNNER_TEMP 'deliverables'
             New-Item -ItemType Directory $art | Out-Null
             $name = 'Transferio-win-x64-' + $env:GITHUB_SHA.Substring(0,12) + '.zip'
             $zip = Join-Path $art $name
             Compress-Archive -Path (Join-Path $out '*') -DestinationPath $zip
+            $unpacked = Join-Path $env:RUNNER_TEMP 'Transferio-zip-smoke'
+            Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
+            $q = Start-Process (Join-Path $unpacked 'Transferio.exe') -ArgumentList '--self-test' -PassThru -WorkingDirectory $unpacked
+            if (-not $q.WaitForExit(60000)) { $q.Kill(); throw 'Extracted ZIP self-test timed out.' }
+            if ($q.ExitCode -ne 0) { throw ('Extracted ZIP self-test failed: ' + $q.ExitCode) }
             $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
             ($hash + '  ' + $name) | Set-Content (Join-Path $art 'SHA256SUMS.txt') -Encoding ascii
             ('Commit: ' + $env:GITHUB_SHA + '. Windows x64 ZIP SHA-256: ' + $hash) >> $env:GITHUB_STEP_SUMMARY
