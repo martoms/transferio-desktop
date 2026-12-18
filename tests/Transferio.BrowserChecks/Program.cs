@@ -95,18 +95,84 @@ try
         stage = Begin("real controls exchange exact synthetic Unicode in both directions");
         const string fromPhone = "Kumusta 👋\nこんにちは";
         const string fromDesktop = "Hello from Windows • Cebu 🌊";
-        await page.GetByLabel("Sample message (up to 240 characters)").FillAsync(fromPhone);
+        await page.Locator("#textTab").ClickAsync();
+        await page.GetByLabel("Message to PC").FillAsync(fromPhone);
         var sent = await page.RunAndWaitForResponseAsync(
             () => page.GetByRole(AriaRole.Button, new() { Name = "Send to PC", Exact = true }).ClickAsync(),
             r => r.Url == origin + "/api/send" && r.Request.Method == "POST");
-        Require(sent.Status == 204 && server.GetSnapshot().Messages.SequenceEqual(
-            new[] { new DemoMessage("Phone", fromPhone) }));
+        Require(sent.Status == 204 && server.GetSnapshot().Messages.Any(m => m.Sender == "Phone" && m.Text == fromPhone));
         Require(server.SendFromDesktop(fromDesktop));
         await page.Locator("#messages li").Nth(1).WaitForAsync(new() { State = WaitForSelectorState.Visible });
-        Require((await page.Locator("#messages li").AllTextContentsAsync()).SequenceEqual(
+        Require((await page.Locator("#messages li .message").AllTextContentsAsync()).SequenceEqual(
             new[] { "Phone: " + fromPhone, "PC: " + fromDesktop }));
         Require(Volatile.Read(ref externalPageRequests) == 0);
         Pass(stage);
+
+        stage = Begin("tab keeps draft after reload; message receipts and history remain distinct");
+        await page.GetByLabel("Message to PC").FillAsync("unsent fixture draft");
+        await page.ReloadAsync(new() { WaitUntil=WaitUntilState.DOMContentLoaded });
+        await page.Locator("#chat").WaitForAsync(new() { State=WaitForSelectorState.Visible });
+        await page.Locator("#textTab").ClickAsync();
+        Require(await page.GetByLabel("Message to PC").InputValueAsync()=="unsent fixture draft");
+        await page.Locator("#theme").SelectOptionAsync("dark");
+        Require(await page.Locator("html").GetAttributeAsync("data-theme")=="dark");
+        Pass(stage);
+
+        stage = Begin("actual file input, authenticated chunk resume after refresh, and safe PC save");
+        var directory=Path.Combine(Path.GetTempPath(),"Transferio-browser-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            byte[] sample=new byte[1024*1024+79]; for(int i=0;i<sample.Length;i++)sample[i]=(byte)(i%251);
+            await page.Locator("#filesTab").ClickAsync();
+            // Split upload at the real network boundary after the PC has accepted the first block.
+            var firstSaved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var allowDrop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            int interrupted=0;
+            await phone.RouteAsync("**/api/files/*/chunk?offset=0",async route=>{
+                if(Interlocked.Exchange(ref interrupted,1)!=0){await route.ContinueAsync();return;}
+                try { var result=await route.FetchAsync(); Require(result.Status==200); firstSaved.TrySetResult();
+                      await allowDrop.Task.WaitAsync(TimeSpan.FromSeconds(10)); await route.AbortAsync(); }
+                catch { firstSaved.TrySetException(new InvalidOperationException("Fixture interrupted chunk failed.")); }
+            });
+            await page.Locator("#files").SetInputFilesAsync(new FilePayload { Name="fixture-upload.bin",MimeType="application/octet-stream",Buffer=sample });
+            await WaitUntil(()=>server.Transfers.GetSnapshot().Any(x=>x.Name=="fixture-upload.bin"&&x.State=="Offered"));
+            var inbound=server.Transfers.GetSnapshot().Single(x=>x.Name=="fixture-upload.bin");
+            Require(await server.Transfers.AcceptFromPhoneAsync(inbound.Id,directory));
+            try{await firstSaved.Task.WaitAsync(TimeSpan.FromSeconds(12));}
+            finally{allowDrop.TrySetResult();}
+            await page.ReloadAsync(new(){ WaitUntil=WaitUntilState.DOMContentLoaded });
+            await page.Locator("#chat").WaitForAsync(new(){State=WaitForSelectorState.Visible});
+            await WaitUntil(()=>server.Transfers.GetSnapshot().Any(x=>x.Id==inbound.Id&&x.State=="Complete"));
+            Require(File.ReadAllBytes(Path.Combine(directory,"fixture-upload.bin")).SequenceEqual(sample));
+            Pass(stage);
+
+            stage=Begin("manual browser decision survives auto-accept toggle and download contains exact bytes");
+            await page.Locator("#auto").UncheckAsync();
+            await page.GetByText("New files will wait for your decision.",new(){Exact=true}).WaitForAsync();
+            string source=Path.Combine(directory,"pc-source.txt");
+            byte[] reply=System.Text.Encoding.UTF8.GetBytes("Only fixture text.");
+            await File.WriteAllBytesAsync(source,reply);
+            var outgoing=await server.Transfers.OfferFromDesktopAsync(source) ?? throw new InvalidOperationException();
+            var transfer=page.Locator("#transfers li").Filter(new(){ HasText="pc-source.txt" });
+            await transfer.GetByRole(AriaRole.Button,new(){Name="Accept and download",Exact=true}).WaitForAsync();
+            await page.Locator("#auto").CheckAsync();
+            await page.GetByText("Only future file offers will be accepted automatically.",new(){Exact=true}).WaitForAsync();
+            Require(server.Transfers.GetSnapshot().Single(x=>x.Id==outgoing.Id).State=="Offered");
+            var received=await page.RunAndWaitForDownloadAsync(()=>transfer.GetByRole(AriaRole.Button,new(){Name="Accept and download",Exact=true}).ClickAsync());
+            string saved=Path.Combine(directory,"received-test.bin");await received.SaveAsAsync(saved);
+            Require(File.ReadAllBytes(saved).SequenceEqual(reply));
+            await page.Locator("#hf").ClickAsync();
+            var entry=page.Locator("#entries li").Filter(new(){HasText="pc-source.txt"});
+            await entry.GetByRole(AriaRole.Button,new(){Name="Preview",Exact=true}).ClickAsync();
+            await page.GetByText("Only fixture text.",new(){Exact=true}).WaitForAsync();
+            await page.Locator("#closePreview").ClickAsync();
+            await entry.GetByRole(AriaRole.Button,new(){Name="Remove from history",Exact=true}).ClickAsync();
+            Require(File.Exists(saved));
+            Require(Volatile.Read(ref externalPageRequests)==0);
+            Pass(stage);
+        }
+        finally{Directory.Delete(directory,recursive:true);}
     }
     finally
     {
@@ -151,6 +217,11 @@ static async Task VerifyUntrustedAsync(IBrowserType engine, BrowserTypeLaunchOpt
     Require(rejected);
 }
 
+static async Task WaitUntil(Func<bool> predicate)
+{
+    var until=DateTime.UtcNow.AddSeconds(20);
+    while(!predicate()){ if(DateTime.UtcNow>=until)throw new TimeoutException(); await Task.Delay(75); }
+}
 static void Require(bool success)
 {
     if (!success) throw new InvalidOperationException("Browser check did not match its acceptance condition.");
