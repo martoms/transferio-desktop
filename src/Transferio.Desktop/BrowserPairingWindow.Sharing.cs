@@ -22,7 +22,8 @@ public partial class BrowserPairingWindow
     private readonly HashSet<Guid> savingFileReceipts = [];
     private readonly Dictionary<Guid, (FileTransferSnapshot File, long Epoch)> queuedFileReceipts = [];
     private Task pendingHistory = Task.CompletedTask;
-    private bool settingControls;
+    private bool settingControls, autoHistoryPresented;
+    private HistoryWindow? activeHistory;
     private DateTimeOffset historyRetryAt;
 
     private sealed class TransferRow(FileTransferSnapshot snapshot) : INotifyPropertyChanged
@@ -120,9 +121,15 @@ public partial class BrowserPairingWindow
         {
             if (!savingFileReceipts.Add(file.Id)) continue;
             var direction = file.Direction == "PhoneToPc" ? TransferDirection.Received : TransferDirection.Sent;
-            QueueHistory(observedEpoch, () => DesktopData.History.AddFile(direction, file.Name, file.Size, file.SavedPath),
+            HistoryEntry? saved = null;
+            QueueHistory(observedEpoch, () => saved = DesktopData.History.AddFile(direction, file.Name, file.Size, file.SavedPath),
                 retry: () => { savingFileReceipts.Remove(file.Id); },
-                finished: () => { savingFileReceipts.Remove(file.Id); queuedFileReceipts.Remove(file.Id); });
+                finished: () =>
+                {
+                    savingFileReceipts.Remove(file.Id);
+                    queuedFileReceipts.Remove(file.Id);
+                    NoticeSavedArrival(saved, observedEpoch);
+                });
         }
     }
 
@@ -164,8 +171,12 @@ public partial class BrowserPairingWindow
             if (observedEpoch != epoch) continue;
             var fromPc = msg.Sender == "PC";
             if ((!fromPc || msg.Delivered) && DateTimeOffset.UtcNow >= historyRetryAt && recordedText.Add(msg.Id))
-                QueueHistory(observedEpoch, () => DesktopData.History.AddText(fromPc ? TransferDirection.Sent : TransferDirection.Received, msg.Text),
-                    () => recordedText.Remove(msg.Id));
+            {
+                HistoryEntry? saved = null;
+                QueueHistory(observedEpoch, () => saved = DesktopData.History.AddText(fromPc ? TransferDirection.Sent : TransferDirection.Received, msg.Text),
+                    retry: () => recordedText.Remove(msg.Id),
+                    finished: () => NoticeSavedArrival(saved, observedEpoch));
+            }
         }
     }
 
@@ -334,6 +345,59 @@ public partial class BrowserPairingWindow
     {
         CaptureCompletedFiles(server, force: true);
         await pendingHistory;
-        if (!closing) new HistoryWindow { Owner = this }.ShowDialog();
+        if (closing) return;
+        try { OpenHistory(); }
+        catch (Exception) { Feedback.Text = "Could not open local transfer history."; }
+    }
+
+    private void ResetAutoHistory()
+    {
+        autoHistoryPresented = false;
+        ArrivalNotice.Text = "";
+    }
+
+    private void NoticeSavedArrival(HistoryEntry? saved, long observedEpoch)
+    {
+        if (saved is not { Direction: TransferDirection.Received } ||
+            observedEpoch != DesktopData.HistoryEpoch || closing || !IsVisible) return;
+        ArrivalNotice.Text = saved.Kind == EntryKind.File
+            ? "A new file was saved. Use transfer history to view it."
+            : "A new text was received. Use transfer history to read it.";
+        if (activeHistory is not null)
+        {
+            autoHistoryPresented = true;
+            activeHistory.AnnounceNewArrival(saved.Kind);
+            return;
+        }
+        if (autoHistoryPresented || server?.GetSnapshot().Phase != "Ready") return;
+        // Closing the panel is respected for the remainder of this session.
+        autoHistoryPresented = true;
+        try { OpenHistory(saved.Kind); }
+        catch (Exception) { /* The nonblocking arrival status remains visible. */ }
+    }
+
+    private void OpenHistory(EntryKind? automaticKind = null)
+    {
+        if (closing || !IsVisible) return;
+        if (activeHistory is { } existing)
+        {
+            if (automaticKind is null)
+            {
+                existing.ShowSavedContents();
+                if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
+                existing.Activate(); // only an explicit click.
+            }
+            return;
+        }
+
+        var history = new HistoryWindow { Owner = this, ShowActivated = automaticKind is null, ShowInTaskbar = false };
+        if (automaticKind is { } kind) history.PreparePrivateArrivalView(kind);
+        history.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(activeHistory, history)) activeHistory = null;
+        };
+        activeHistory = history;
+        try { history.Show(); }
+        catch { activeHistory = null; throw; }
     }
 }

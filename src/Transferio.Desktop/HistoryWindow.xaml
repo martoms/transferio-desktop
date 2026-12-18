@@ -10,6 +10,12 @@
   <StackPanel>
    <TextBlock Text="Transfer history" FontSize="28" FontWeight="SemiBold"/>
    <TextBlock x:Name="Summary" Margin="0,2,0,7" Text="Loading saved history."/>
+   <TextBlock x:Name="ArrivalStatus" AutomationProperties.LiveSetting="Polite" Margin="0,0,0,5"/>
+   <TabControl x:Name="CategoryTabs" SelectedIndex="0" SelectionChanged="Category_Changed"
+    Height="36" Margin="0,0,0,5" AutomationProperties.Name="History category" KeyboardNavigation.TabNavigation="Once">
+    <TabItem Header="_All"/><TabItem Header="_Text"/><TabItem Header="_Files"/>
+   </TabControl>
+   <Button x:Name="RevealContents" Content="Show saved _contents" Visibility="Collapsed" HorizontalAlignment="Left" Click="RevealContents_Click"/>
   </StackPanel>
   <ListBox x:Name="Entries" Grid.Row="1" SelectionChanged="Selected_Changed" AutomationProperties.Name="Saved transfer history" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
    <ListBox.ItemTemplate>

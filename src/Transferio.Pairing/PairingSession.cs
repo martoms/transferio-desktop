@@ -33,6 +33,7 @@ internal sealed class PairingSession(TimeProvider clock, DateTimeOffset certific
     private bool inviteExtended;
     private int manualAttempts;
     private string? invite = RandomToken(), session, code, manualCode;
+    private byte[]? browserDraftKey;
     private bool desktopConfirmed, phoneConfirmed;
     private string phase = "Waiting";
     private readonly List<DemoMessage> messages = [];
@@ -147,6 +148,8 @@ internal sealed class PairingSession(TimeProvider clock, DateTimeOffset certific
     {
         phase = newPhase;
         invite = session = code = manualCode = null;
+        if (browserDraftKey is not null) CryptographicOperations.ZeroMemory(browserDraftKey);
+        browserDraftKey = null;
         messages.Clear();
         messageIndices.Clear();
         textInSession = 0;
@@ -213,6 +216,16 @@ internal sealed class PairingSession(TimeProvider clock, DateTimeOffset certific
         lock (gate) { Refresh(); return Snapshot(); }
     }
 
+    public string? BrowserDraftKey(string? credential)
+    {
+        lock (gate)
+        {
+            Refresh();
+            return phase == "Ready" && browserDraftKey is not null && Matches(session, credential)
+                ? Convert.ToBase64String(browserDraftKey) : null;
+        }
+    }
+
     public PairingSnapshot? PhoneSnapshot(string? credential)
     {
         lock (gate) { Refresh(); return Matches(session, credential) ? Snapshot() : null; }
@@ -233,6 +246,7 @@ internal sealed class PairingSession(TimeProvider clock, DateTimeOffset certific
             if (desktopConfirmed && phoneConfirmed)
             {
                 code = null;
+                browserDraftKey = RandomNumberGenerator.GetBytes(32);
                 phase = "Ready";
                 phaseStartedAt = clock.GetTimestamp();
                 hardReadyDeadline = clock.GetUtcNow() + ReadyHardLifetime;
