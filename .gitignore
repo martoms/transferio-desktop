@@ -1,0 +1,19 @@
+# Local build results
+**/bin/
+**/obj/
+.vs/
+artifacts/
+TestResults/
+node_modules/
+graphify-out/
+# Local editor state and machine secrets are not project artifacts
+/.codex/
+/.agents/
+*.user
+*.suo
+*.pfx
+*.p12
+*.pem
+*.key
+.env
+.env.*

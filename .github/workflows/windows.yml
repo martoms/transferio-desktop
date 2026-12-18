@@ -53,15 +53,21 @@ jobs:
             Copy-Item -LiteralPath 'LICENSE' -Destination (Join-Path $out 'LICENSE-Transferio.txt')
             $notices = Join-Path $out 'notices'
             New-Item -ItemType Directory -Force $notices | Out-Null
-            $cache = (dotnet nuget locals global-packages --list) -replace '^global-packages:\s*',''
-            foreach ($id in @('microsoft.netcore.app.runtime.win-x64','microsoft.windowsdesktop.app.runtime.win-x64','microsoft.aspnetcore.app.runtime.win-x64')) {
-              $packDir = Join-Path $cache.Trim() $id
-              if (Test-Path $packDir) {
-                foreach ($pack in Get-ChildItem $packDir -Directory) {
-                  foreach ($f in Get-ChildItem $pack.FullName -File | Where-Object { $_.Name -match '^(LICEN[CS]E|THIRD[-_ ]PARTY|NOTICE)' }) {
-                    Copy-Item $f.FullName (Join-Path $notices ($id + '-' + $pack.Name + '-' + $f.Name))
-                  }
-                }
+            $cache = ((dotnet nuget locals global-packages --list) -replace '^global-packages:\s*','').Trim()
+            $deps = Get-Content -Raw (Join-Path $out 'Transferio.deps.json') | ConvertFrom-Json -AsHashtable
+            $ids = @('Microsoft.NETCore.App.Runtime.win-x64','Microsoft.WindowsDesktop.App.Runtime.win-x64','Microsoft.AspNetCore.App.Runtime.win-x64')
+            $dotnetRoot = Split-Path (Get-Command dotnet).Source
+            foreach ($id in $ids) {
+              $name = $deps.libraries.Keys | Where-Object { $_ -match ('^(runtimepack\.)?' + [regex]::Escape($id) + '/[^/]+$') } | Select-Object -First 1
+              if (-not $name) { throw ('Cannot identify bundled version for ' + $id) }
+              $version = $name.Split('/')[-1]
+              $candidates = @((Join-Path $cache ($id.ToLowerInvariant() + '/' + $version)), (Join-Path $dotnetRoot ('packs/' + $id + '/' + $version)))
+              $pack = $candidates | Where-Object { Test-Path -LiteralPath $_ -PathType Container } | Select-Object -First 1
+              if (-not $pack) { throw ('Runtime pack not found: ' + $name) }
+              $files = @(Get-ChildItem $pack -File | Where-Object { $_.Name -match '^(LICEN[CS]E|THIRD[-_ ]?PARTY|NOTICE)' })
+              if (-not ($files | Where-Object { $_.Name -match '^LICEN[CS]E' })) { throw ('License missing: ' + $name) }
+              foreach ($f in $files) {
+                Copy-Item $f.FullName (Join-Path $notices ($id + '-' + $version + '-' + $f.Name))
               }
             }
             $art = Join-Path $env:RUNNER_TEMP 'deliverables'

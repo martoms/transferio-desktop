@@ -1,0 +1,13 @@
+schema: spec-driven
+context: |
+  Standalone offline Windows desktop sharing using C#/.NET 10 and WPF.
+  A fresh phone connects on one private local network without a prior site visit.
+  No cloud, account, public signaling, or runtime CDN. Never transfer a user's content
+  before verifying both peers. Physical phone acceptance is distinct from runner tests.
+rules:
+  proposal:
+    - Define shipped behavior, exclusions and any privacy impact.
+  specs:
+    - Document observable success and failure cases and distinguish a CI check from physical evidence.
+  tasks:
+    - Verify the Windows build in a hosted runner; never publish session contents or private keys.

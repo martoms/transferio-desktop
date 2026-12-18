@@ -1,0 +1,22 @@
+name: Desktop specifications
+on:
+  pull_request:
+  push:
+    branches: [develop]
+permissions:
+  contents: read
+jobs:
+  specs:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      DO_NOT_TRACK: "1"
+      OPENSPEC_TELEMETRY: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Strict OpenSpec validation (2.4.1)
+        run: npx --yes --package=@fission-ai/openspec@2.4.1 -- openspec validate --all --strict --no-interactive
+      - name: Completion gate behavior
+        run: node --test tools/feature-complete.test.mjs
