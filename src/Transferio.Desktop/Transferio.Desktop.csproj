@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <UseWPF>true</UseWPF>
     <AssemblyName>Transferio</AssemblyName>
     <RootNamespace>Transferio.Desktop</RootNamespace>
@@ -12,6 +13,7 @@
     <ProjectReference Include="../Transferio.Preview/Transferio.Preview.csproj" />
     <ProjectReference Include="../Transferio.Pairing/Transferio.Pairing.csproj" />
     <ProjectReference Include="../Transferio.Trust/Transferio.Trust.csproj" />
+    <ProjectReference Include="../Transferio.History/Transferio.History.csproj" />
     <PackageReference Include="Net.Codecrete.QrCodeGenerator" Version="[3.2.1]" />
     <None Update="ThirdParty/Net.Codecrete.QrCodeGenerator.LICENSE.txt" TargetPath="notices/Net.Codecrete.QrCodeGenerator.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
   </ItemGroup>

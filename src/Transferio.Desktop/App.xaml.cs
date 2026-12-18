@@ -11,7 +11,10 @@ public partial class App : Application
         base.OnStartup(e);
         if (e.Args.Length == 0)
         {
-            MainWindow = new ShellWindow();
+            var settingsLoaded = await DesktopData.LoadAsync();
+            var shell = new ShellWindow();
+            if (!settingsLoaded) shell.ReportSettingsUnavailable();
+            MainWindow = shell;
             MainWindow.Show();
             return;
         }
@@ -24,6 +27,7 @@ public partial class App : Application
             {
                 // Exercise packaged WPF XAML, both embedded browser assets, and actual HTTP.
                 var shell = new ShellWindow();
+                var history = new HistoryWindow();
                 var pairing = new BrowserPairingWindow(); // construction must not discover networks or provision trust.
                 var qr = BrowserPairingWindow.LocalQr("https://example.invalid/#synthetic-test");
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -31,7 +35,7 @@ public partial class App : Application
                 using var client = new HttpClient(new HttpClientHandler { UseProxy = false });
                 var page = await client.GetStringAsync(preview.Address, timeout.Token);
                 var css = await client.GetStringAsync(new Uri(preview.Address, "site.css"), timeout.Token);
-                if (shell.Title == "Transferio" && pairing.Title.Contains("Pair a phone") && qr.PixelWidth > 20 && page.Contains("Not paired") && css.Contains("color-scheme"))
+                if (shell.Title == "Transferio" && history.Title.Contains("History") && pairing.Title.Contains("Pair a phone") && qr.PixelWidth > 20 && page.Contains("Not paired") && css.Contains("color-scheme"))
                     result = 0;
             }
             catch (Exception ex) { Console.Error.WriteLine("Transferio self-test: " + ex.GetType().Name); }

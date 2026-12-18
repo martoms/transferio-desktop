@@ -3,8 +3,7 @@
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
   Title="Transferio" Width="600" Height="460" MinWidth="360" MinHeight="320"
   WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="15"
-  Background="{DynamicResource {x:Static SystemColors.WindowBrushKey}}"
-  Foreground="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}">
+>
   <Window.Resources>
     <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
     <Style TargetType="Button">
@@ -17,8 +16,9 @@
     <StackPanel Margin="28" MaxWidth="650" HorizontalAlignment="Stretch">
       <TextBlock Text="TRANSFERIO  /  WINDOWS" FontSize="12" FontWeight="Bold"/>
       <TextBlock Text="Share on your network" FontSize="34" FontWeight="SemiBold" Margin="0,8,0,5"/>
-      <TextBlock Text="Open the guided phone setup to verify a browser and exchange test text, or preview the bundled page on this PC only."/>
+      <TextBlock Text="Open the guided phone setup to verify a browser and exchange text or files, or preview the bundled page on this PC only."/>
       <Button Content="_Pair a phone…" Click="PairPhone_Click" HorizontalAlignment="Left" Margin="0,13,0,0"/>
+      <Button Content="View transfer _history" Click="History_Click" HorizontalAlignment="Left"/>
       <Border Padding="14" Margin="0,22,0,18" BorderThickness="1" CornerRadius="4"
               BorderBrush="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}">
         <StackPanel>
@@ -33,7 +33,7 @@
         <Button x:Name="ToggleButton" Content="_Start local preview" Click="Toggle_Click"/>
         <Button x:Name="OpenButton" Content="_Open in browser" IsEnabled="False" Click="Open_Click"/>
       </WrapPanel>
-      <TextBlock Margin="0,7,0,0" Text="The local preview cannot accept phone connections. Use Pair a phone for a verified text session. File transfers are not available in this build."/>
+      <TextBlock Margin="0,7,0,0" Text="The local preview cannot accept phone connections. Use Pair a phone for verified local sharing."/>
     </StackPanel>
   </ScrollViewer>
 </Window>
