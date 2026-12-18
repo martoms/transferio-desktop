@@ -169,6 +169,7 @@ public partial class BrowserPairingWindow : Window
                        lifetime.Token, allowedPeer: network.ContainsPeer);
         desktopConfirmed = false;
         recordedText.Clear();
+        observedTextEpochs.Clear();
         ResetManualControls();
         ApplyAutoAccept();
         timer.Start();

@@ -4,4 +4,5 @@
 - [ ] Verify keyboard-only operation, mobile reflow and System/Light/Dark behavior; record anything deferred.
 
 ## 2. Evidence
-- [ ] Record hosted exact-commit tests and hand-checks on real devices separately.
+- [x] Record hosted Windows [history storage tests](https://github.com/martoms/transferio-desktop/actions/runs/50306522002) and [native workspace compile plus extracted app smoke](https://github.com/martoms/transferio-desktop/actions/runs/50308262991).
+- [ ] Exercise native workspace controls visually, then record real device and accessibility checks separately.

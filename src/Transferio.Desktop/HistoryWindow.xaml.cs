@@ -100,8 +100,8 @@ public partial class HistoryWindow : Window
 
     private async void Clear_Click(object sender, RoutedEventArgs e)
     {
-        if (MessageBox.Show(this, "Clear this PC's transfer history? Saved files will not be deleted.", "Clear transfer history?", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-        await Use(async () => { await Task.Run(DesktopData.History.Clear); await LoadEntries(); }, "Could not clear saved history.");
+        if (MessageBox.Show(this, "Clear this PC's transfer history? Saved files will not be deleted. New transfers can still be recorded.", "Clear transfer history?", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        await Use(async () => { await DesktopData.ClearHistoryAsync(); await LoadEntries(); }, "Could not clear saved history.");
     }
 
     private void StopAudio_Click(object sender, RoutedEventArgs e)

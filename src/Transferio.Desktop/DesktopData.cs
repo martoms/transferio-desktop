@@ -8,6 +8,32 @@ namespace Transferio.Desktop;
 internal static class DesktopData
 {
     private static readonly SettingsStore settingsStore = new();
+    private static readonly SemaphoreSlim historyGate = new(1, 1);
+    private static long historyEpoch;
+    internal static long HistoryEpoch => Interlocked.Read(ref historyEpoch);
+
+    internal static async Task WriteObservedHistoryAsync(long epoch, Action write)
+    {
+        await historyGate.WaitAsync();
+        try
+        {
+            // A successful Clear invalidates writes and retries observed before that Clear.
+            if (epoch == HistoryEpoch)
+                await Task.Run(write);
+        }
+        finally { historyGate.Release(); }
+    }
+
+    internal static async Task ClearHistoryAsync()
+    {
+        await historyGate.WaitAsync();
+        try
+        {
+            await Task.Run(History.Clear); // Only metadata; no local file paths are passed to Clear.
+            Interlocked.Increment(ref historyEpoch);
+        }
+        finally { historyGate.Release(); }
+    }
     internal static TransferSettings Settings { get; private set; } = new();
     internal static HistoryStore History { get; } = new();
 
