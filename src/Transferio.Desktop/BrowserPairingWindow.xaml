@@ -3,8 +3,7 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  Title="Transferio • Pair a phone" Width="720" Height="720" MinWidth="400" MinHeight="350"
  FontFamily="Segoe UI" FontSize="15" WindowStartupLocation="CenterOwner"
- Background="{DynamicResource {x:Static SystemColors.WindowBrushKey}}"
- Foreground="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}">
+>
  <Window.Resources>
   <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
   <Style TargetType="Button"><Setter Property="Padding" Value="12,6"/><Setter Property="MinHeight" Value="35"/><Setter Property="Margin" Value="0,0,8,6"/></Style>
@@ -15,7 +14,7 @@
   <StackPanel Margin="24" MaxWidth="670">
    <TextBlock Text="TRANSFERIO  /  PRIVATE LAN" FontWeight="Bold" FontSize="12"/>
    <TextBlock Text="Pair a phone" FontSize="31" FontWeight="SemiBold" Margin="0,4"/>
-   <TextBlock Text="Use a phone browser on the same private Wi-Fi. No internet, account or phone app is needed. This build exchanges short test messages, not files."/>
+   <TextBlock Text="Use a phone browser on the same private Wi-Fi. No internet, account or phone app is needed. You can send text and files after both screens confirm."/>
    <TextBlock Text="1. Choose this PC's network" Style="{StaticResource Step}"/>
    <Button x:Name="Find" Content="_Find private networks" Click="Find_Click" HorizontalAlignment="Left"/>
    <ComboBox x:Name="Addresses" Margin="0,2,0,6" MinHeight="32" AutomationProperties.Name="Choose a private adapter and IPv4 address" SelectionChanged="Selected_Changed"/>
@@ -35,7 +34,7 @@
     <TextBlock x:Name="Validity" Margin="0,4,0,0"/>
     <Expander Header="Manual phone setup and removal" Margin="0,6"><TextBlock Text="Android: install the verified file as a CA certificate in your certificate or security settings. iPhone: install the verified certificate profile, then explicitly enable full trust in Certificate Trust Settings. Menu names vary. Do not bypass browser certificate warnings. Remove the root from the phone when you no longer use it, replace the PC identity, or change its address. Forgetting it here cannot remove it from your phone."/></Expander>
     <CheckBox x:Name="Trusted" Margin="0,6" Checked="Trust_Changed" Unchecked="Trust_Changed"><TextBlock Text="I verified the fingerprint and trust this PC's public root on my phone."/></CheckBox>
-    <StackPanel Orientation="Horizontal"><Button x:Name="Start" IsEnabled="False" Content="_Start secure invitation" Click="Start_Click"/><Button x:Name="Stop" IsEnabled="False" Content="_Disconnect" Click="Stop_Click"/></StackPanel>
+    <WrapPanel><Button x:Name="Start" IsEnabled="False" Content="_Start secure invitation" Click="Start_Click"/><Button x:Name="Stop" IsEnabled="False" Content="_Disconnect" Click="Stop_Click"/><Button x:Name="StartOver" Content="Start _over…" IsEnabled="False" Click="StartOver_Click"/></WrapPanel>
    </StackPanel>
    <StackPanel x:Name="InvitePanel" Visibility="Collapsed">
     <TextBlock Style="{StaticResource Step}" Text="3. Scan the invitation"/>
@@ -51,12 +50,50 @@
     <Button x:Name="Confirm" HorizontalAlignment="Left" Content="The digits _match" Click="Confirm_Click"/>
    </StackPanel>
    <StackPanel x:Name="MessagePanel" Visibility="Collapsed">
-    <TextBlock Text="4. Exchange test text" Style="{StaticResource Step}"/>
-    <TextBlock Text="Use sample text only. This session allows up to 24 short messages, shared by both devices."/>
-    <TextBox x:Name="Transcript" IsReadOnly="True" MinHeight="60" MaxHeight="150" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Session test messages" Margin="0,5"/>
-    <TextBox x:Name="Draft" MaxLength="240" MinHeight="38" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="Test message, maximum 240 characters" Margin="0,0,0,5"/>
+    <TextBlock Text="4. Share on this network" Style="{StaticResource Step}"/>
+    <TextBlock Text="Text is sent only to the verified phone. Press Ctrl+Enter to send or Enter for a new line."/>
+    <TextBox x:Name="Transcript" IsReadOnly="True" MinHeight="72" MaxHeight="165" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Session messages. Select and copy text with Ctrl+C." Margin="0,8,0,5"/>
+    <TextBox x:Name="Draft" MaxLength="8000" MinHeight="48" MaxHeight="140" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" PreviewKeyDown="Draft_KeyDown" AutomationProperties.Name="Message, maximum 8000 characters" Margin="0,0,0,5"/>
     <Button x:Name="Send" Content="Send _text" HorizontalAlignment="Left" Click="Send_Click"/>
+
+    <TextBlock Text="Files" FontWeight="SemiBold" Margin="0,12,0,3" FontSize="17"/>
+    <Border x:Name="FileDrop" BorderThickness="1" BorderBrush="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}" Padding="10" AllowDrop="True" PreviewDragOver="Files_DragOver" PreviewDrop="Files_Drop">
+     <StackPanel>
+      <TextBlock Text="Drop files here or use Choose files. Each file can be up to 128 MB."/>
+      <Button x:Name="ChooseFiles" Content="Choose _files…" HorizontalAlignment="Left" Margin="0,6,0,0" Click="ChooseFiles_Click"/>
+     </StackPanel>
+    </Border>
+    <ListBox x:Name="FileItems" MinHeight="55" MaxHeight="168" Margin="0,8,0,3" SelectionChanged="FileSelection_Changed" AutomationProperties.Name="Session files" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+     <ListBox.ItemTemplate>
+      <DataTemplate>
+       <StackPanel Margin="2,2,8,2">
+        <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        <TextBlock Text="{Binding Status}" TextWrapping="Wrap"/>
+        <ProgressBar Height="4" Margin="0,3,0,0" Maximum="100" Value="{Binding Progress}" Visibility="{Binding ProgressVisibility}" AutomationProperties.Name="Received file progress"/>
+       </StackPanel>
+      </DataTemplate>
+     </ListBox.ItemTemplate>
+    </ListBox>
+    <WrapPanel>
+     <Button x:Name="AcceptFile" Content="_Accept and choose folder…" IsEnabled="False" Click="AcceptFile_Click"/>
+     <Button x:Name="DeclineFile" Content="_Decline" IsEnabled="False" Click="DeclineFile_Click"/>
+     <Button x:Name="CancelFile" Content="C_ancel file" IsEnabled="False" Click="CancelFile_Click"/>
+    </WrapPanel>
    </StackPanel>
+   <Expander Header="Sharing settings and local history" Margin="0,15,0,0">
+    <StackPanel Margin="0,8,0,0">
+     <WrapPanel>
+      <Button Content="Open transfer _history" Click="History_Click"/>
+      <Button x:Name="ChooseFolder" Content="Set save fol_der…" Click="ChooseFolder_Click"/>
+      <ComboBox x:Name="ThemePicker" MinWidth="95" Margin="0,0,8,6" AutomationProperties.Name="Color theme" SelectionChanged="Theme_Changed"/>
+     </WrapPanel>
+     <TextBlock x:Name="SaveFolderLabel" Text="No automatic save folder selected."/>
+     <CheckBox x:Name="AutoAccept" Checked="AutoAccept_Changed" Unchecked="AutoAccept_Changed" Margin="0,7,0,0">
+      <TextBlock Text="Automatically accept new files from verified phones"/>
+     </CheckBox>
+     <TextBlock Text="Existing offers are not accepted by this toggle. Received files are never opened automatically; saved files stay on your PC when history is removed." Margin="0,4,0,0"/>
+    </StackPanel>
+   </Expander>
    <TextBlock x:Name="PhaseLabel" FontWeight="SemiBold" Margin="0,20,0,2" Text="Not listening." AutomationProperties.LiveSetting="Polite"/>
    <TextBlock x:Name="Feedback" Margin="0,2,0,6" AutomationProperties.LiveSetting="Polite"/>
   </StackPanel>

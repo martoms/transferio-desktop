@@ -31,6 +31,7 @@ public partial class BrowserPairingWindow : Window
     public BrowserPairingWindow()
     {
         InitializeComponent();
+        InitializeSharing();
         timer.Tick += (_, _) => Render();
         Render();
     }
@@ -167,6 +168,9 @@ public partial class BrowserPairingWindow : Window
                            : Task.FromResult(false),
                        lifetime.Token, allowedPeer: network.ContainsPeer);
         desktopConfirmed = false;
+        recordedText.Clear();
+        recordedFiles.Clear();
+        ApplyAutoAccept();
         timer.Start();
     }, "Could not start secure pairing. Check the selected private adapter, the certificate validity and whether another session already uses the pairing port. Transferio does not change your firewall.");
 
@@ -178,7 +182,7 @@ public partial class BrowserPairingWindow : Window
         desktopConfirmed = false;
         ClearInvite();
         Code.Clear();
-        Draft.Clear();
+        fileRows.Clear();
         Transcript.Clear();
         shownPhase = null;
         if (running is not null) await running.DisposeAsync();
@@ -202,9 +206,9 @@ public partial class BrowserPairingWindow : Window
     {
         if (server is null || closing || busy) return;
         var text = Draft.Text;
-        if (string.IsNullOrWhiteSpace(text)) { Feedback.Text = "Enter a short sample message first."; return; }
-        if (server.SendFromDesktop(text)) { Draft.Clear(); Feedback.Text = "Added to this session."; }
-        else Feedback.Text = "Could not send. Check both confirmations and the 240-character / 24-message limits.";
+        if (string.IsNullOrWhiteSpace(text)) { Feedback.Text = "Enter the message you want to send."; return; }
+        if (server.SendFromDesktop(text)) { Draft.Clear(); Feedback.Text = "Queued for the verified phone."; }
+        else Feedback.Text = "Could not send. Check both confirmations and the 8,000-character / 128-message limits.";
         Render();
     }
 
@@ -234,6 +238,7 @@ public partial class BrowserPairingWindow : Window
         Start.IsEnabled = live && idle && identity is not null && identity.ExpiresUtc > DateTimeOffset.UtcNow && Trusted.IsChecked == true;
         Export.IsEnabled = live && idle;
         Stop.IsEnabled = live && !idle;
+        StartOver.IsEnabled = live && (!idle || Draft.Text.Length != 0);
         InvitePanel.Visibility = Visible(phase == "Waiting");
         VerifyPanel.Visibility = Visible(phase == "Verify");
         MessagePanel.Visibility = Visible(phase == "Ready");
@@ -251,17 +256,18 @@ public partial class BrowserPairingWindow : Window
         Send.IsEnabled = live && phase == "Ready";
         if (phase == "Ready" && snap is not null)
         {
-            var history = string.Join(Environment.NewLine, snap.Messages.Select(m => $"{m.Sender}: {m.Text}"));
-            if (Transcript.Text != history) { Transcript.Text = history; Transcript.ScrollToEnd(); }
+            RenderText(snap);
         }
         else if (phase != "Ready" && Transcript.Text.Length != 0) Transcript.Clear();
+        RefreshFiles(phase == "Ready");
         if (shownPhase == phase) return;
+        if (phase == "Ready") ApplyAutoAccept();
         shownPhase = phase;
         PhaseLabel.Text = phase switch
         {
             "Waiting" => "Waiting for a phone. Keep this window open.",
             "Verify" => "Phone claimed the invitation. Compare the digits.",
-            "Ready" => "Both devices verified. Test text is enabled.",
+            "Ready" => "Both devices verified. You can send text or share files.",
             "Expired" => "The invitation expired. Disconnect and start a new invitation.",
             "Stopped" => "The listener stopped or the network changed. Disconnect and check the private adapter.",
             "Idle" => "Pairing stopped. No phone connection is open.",
@@ -280,7 +286,7 @@ public partial class BrowserPairingWindow : Window
         lifetime.Cancel();
         await System.Windows.Threading.Dispatcher.Yield();
         await gate.WaitAsync();
-        try { await StopSession(); }
+        try { await StopSession(); await pendingHistory; }
         catch (Exception) { /* The listener also stops on process exit. */ }
         finally { identity?.Dispose(); lifetime.Dispose(); gate.Release(); mayClose = true; Close(); }
     }

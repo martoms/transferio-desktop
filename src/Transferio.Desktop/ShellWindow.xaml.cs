@@ -12,6 +12,13 @@ public partial class ShellWindow : Window
     private bool closing, mayClose;
     public ShellWindow() => InitializeComponent();
 
+    internal void ReportSettingsUnavailable() => Status.Text = "Could not read saved settings. Manual acceptance and the default theme are active.";
+
+    private void History_Click(object sender, RoutedEventArgs e)
+    {
+        if (!closing) new HistoryWindow { Owner = this }.ShowDialog();
+    }
+
     private void PairPhone_Click(object sender, RoutedEventArgs e)
     {
         if (!closing) new BrowserPairingWindow { Owner = this }.ShowDialog();

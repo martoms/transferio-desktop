@@ -1,21 +1,23 @@
 # Transferio for Windows
 
-Transferio is a standalone Windows x64 app for sharing on a private local network. This early **browser-pairing test build** can exchange short sample text between Windows and one phone browser. File transfer, persistent message history and resume are not available yet. The [Transferio web app](https://github.com/martoms/transferio) is a separate project and is not needed to run this app.
+A standalone Windows x64 app for sending files and text between a PC and one phone browser on the same private network. It has no public site, cloud relay, account, or telemetry dependency. The [Transferio web app](https://github.com/martoms/transferio) is a separate project.
 
-## Get the preview
+## Download and run
 
-Open [Windows desktop builds](https://github.com/martoms/transferio-desktop/actions/workflows/windows.yml), choose a successful manual run on **develop**, and download its Windows x64 artifact. Extract the artifact, check its app ZIP with `Get-FileHash <filename.zip> -Algorithm SHA256` against `SHA256SUMS.txt`, then extract the app ZIP and open **Transferio.exe**. Keep its neighboring files. There is no SDK or separate .NET runtime install.
+1. Open [Windows desktop builds](https://github.com/martoms/transferio-desktop/actions/workflows/windows.yml), choose a successful manual run on **develop**, and download its Windows x64 artifact.
+2. Extract the artifact. Compare the app ZIP's SHA-256 with `SHA256SUMS.txt` using `Get-FileHash <filename.zip> -Algorithm SHA256`. Extract that app ZIP to its own folder and launch **Transferio.exe**. Keep the supporting files beside it; no .NET SDK or separate runtime is needed.
+3. Open **Pair with phone**, select a private connection, and follow the [verified certificate setup](docs/pairing-gate.md). Verify the exact public certificate fingerprint over a physically controlled route. Never continue through a certificate warning and do not weaken your firewall.
+4. Scan the invitation or open its complete address in the phone browser. Compare the verification digits on both devices and confirm on both before sharing.
 
-## What to try
+## Share and recover
 
-- **On this PC only:** choose the local preview. It opens an embedded page in the PC's browser and cannot receive anything.
-- **Phone and PC:** open the browser-pairing window. Select a private Wi-Fi or Ethernet connection, prepare its identity, and follow the [one-time phone trust guide](docs/pairing-gate.md) before starting an invite. Copy only the public setup certificate over a trusted physical channel and check its full SHA-256. Never import a certificate received from an unverified page, install a private key on the phone, or continue past a browser certificate warning.
-- Scan the invitation from the phone, compare the digits displayed by both devices, and confirm on each. Only then can they exchange short sample text. Invites are one-use and expire. End the session when finished; the guide explains how to remove trust later. No cloud relay, CDN, account, telemetry or internet connection is required at runtime.
+- Pick or drop files. Review incoming offers and accept, choose a local folder, or decline. When you enable auto-accept, only future offers are eligible; anything already pending stays pending. Received items are not run or opened automatically.
+- Files are bounded at 128 MiB each, 256 MiB offered per verified session, and up to 16 offers. Unfinished uploads recover from the confirmed offset while the same approved session remains live. Browser downloads use supported streaming/range or the browser download manager; a handoff to a download manager does not prove disk save. Closing the Windows app ends the session. A changed network, expired certificate or explicit disconnect revokes it.
+- Send multiline text with the button or Ctrl+Enter. Delivered means the receiving peer acknowledged the message, not merely that the local server accepted it. The phone shows its live browser workspace; Windows keeps up to 100 completed entries locally. That history stores unencrypted text and native file references in your Windows user profile. Removing or clearing entries does not delete transferred files.
+- Windows and the phone page support explicit Light/Dark/System appearance. Preview controls are limited to supported formats and sizes; other items can be located without running them. Do not treat an arbitrary received file as trusted just because its sender was paired.
 
-**Validation boundary:** Windows CI checks the packaged app with synthetic data. It does not establish that the phone trust setup works on your handset, that Windows Firewall permits LAN traffic, or that either mobile platform passes the physical WAN-off test. Do not weaken the firewall to force a test. Begin with non-sensitive test text, not personal content.
+## Verification and development
 
-## Contributing
+This is a development preview, not a tagged release. The GitHub-hosted Windows job exercises the extracted executable, trusted browser journey and synthetic file/text transfers. It does not establish physical Android or iPhone acceptance, environment-specific firewall behavior or a clean machine's installed policies. Complete the [field checklist](docs/field-verification.md) with sample data before relying on it.
 
-Edit with VS Code or Visual Studio. Pull requests are stacked from `develop`. GitHub's Windows runner builds and tests the app; a manual run publishes the preview. For an optional local development run: `dotnet run --project src/Transferio.Desktop/Transferio.Desktop.csproj`.
-
-See the [feature completion workflow](docs/feature-workflow.md), [parity checklist](docs/parity.md), and [pairing spec](openspec/changes/prove-secure-offline-pairing/). CI artifacts expire and are not formal releases. Application code is MIT-licensed; runtime and dependency notices accompany the build.
+Edit using VS Code or Visual Studio. See the [web feature comparison](docs/parity.md), [specifications](openspec/), and [pull request and Graphify workflow](docs/feature-workflow.md). MIT-licensed application code; bundled runtime and third-party notices ship with the build.

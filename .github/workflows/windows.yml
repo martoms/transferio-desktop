@@ -61,6 +61,14 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $exe = Join-Path $out 'Transferio.exe'
           if (-not (Test-Path $exe)) { throw 'Published Transferio.exe missing.' }
+          foreach ($library in @('hostfxr.dll','coreclr.dll','PresentationFramework.dll','Transferio.Pairing.dll','Transferio.History.dll')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $out $library))) { throw ('Standalone package missing ' + $library) }
+          }
+          $blocked = Get-ChildItem $out -File -Recurse | Where-Object {
+            $_.Name -match '^(Microsoft[.]Playwright|Transferio[.].*Checks|graph[.]json|transferio-session|history[.]json|preferences[.]json|[.]env)' -or
+            $_.Extension -in '.pfx','.cer','.pem','.key'
+          }
+          if ($blocked) { throw 'Unexpected test, secret, history or graph content in publish output.' }
           $p = Start-Process -FilePath $exe -ArgumentList '--self-test' -PassThru -WorkingDirectory $out
           if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'Packaged app self-test timed out.' }
           if ($p.ExitCode -ne 0) { throw ('Packaged app self-test failed: ' + $p.ExitCode) }
