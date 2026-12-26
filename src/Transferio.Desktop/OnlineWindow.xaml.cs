@@ -111,19 +111,7 @@ public partial class OnlineWindow : Window
             core.Settings.AreBrowserAcceleratorKeysEnabled = false;
             if (verifiedBundle is not null)
             {
-                core.SetVirtualHostNameToFolderMapping(OfflineWebBundle.Origin.IdnHost,
-                    verifiedBundle.DirectoryPath,CoreWebView2HostResourceAccessKind.Deny);
-                // This blocks public HTTP requests initiated by the offline page and its workers.
-                // WebRTC's direct peer data channel is a different transport and remains available.
-                core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All,
-                    CoreWebView2WebResourceRequestSourceKinds.All);
-                core.WebResourceRequested += (_, e) =>
-                {
-                    if (OfflineWebBundle.AllowsResource(e.Request.Uri)) return;
-                    RejectedExternalRequests++;
-                    e.Response = core.Environment.CreateWebResourceResponse(
-                        new MemoryStream(Array.Empty<byte>(),writable:false),403,"Offline mode","Content-Type: text/plain");
-                };
+                ConfigureOfflineResources(core,verifiedBundle);
             }
             var cancelled = new HashSet<ulong>();
             core.NavigationStarting += (_, e) =>
@@ -133,8 +121,13 @@ public partial class OnlineWindow : Window
                 cancelled.Add(e.NavigationId);
             };
             core.FrameNavigationStarting += (_, e) => { if (!SameOrigin(origin, e.Uri)) e.Cancel = true; };
-            // The website's explicit PDF viewer link opens a browser-owned same-origin blob.
-            core.NewWindowRequested += (_, e) => e.Handled = !(e.IsUserInitiated && SameOriginBlob(origin, e.Uri));
+            // Preserve the website's explicit local PDF viewer link. For direct offline, host the
+            // popup ourselves so it cannot escape the external HTTP guard into an unguarded browser.
+            core.NewWindowRequested += async (_, e) =>
+            {
+                if (!e.IsUserInitiated || !SameOriginBlob(origin,e.Uri)) { e.Handled=true; return; }
+                if (verifiedBundle is not null) await OpenBundledPdfAsync(core,verifiedBundle,e);
+            };
             core.ServerCertificateErrorDetected += (_, e) => e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
             core.PermissionRequested += (_, e) =>
             {
@@ -196,6 +189,80 @@ public partial class OnlineWindow : Window
                 : "The online browser is unavailable. Try again, open the website, or use offline mode.");
         }
         finally { starting = false; }
+    }
+
+    private void ConfigureOfflineResources(CoreWebView2 core,OfflineWebBundle bundle,bool pdfViewer=false)
+    {
+        core.SetVirtualHostNameToFolderMapping(OfflineWebBundle.Origin.IdnHost,
+            bundle.DirectoryPath,CoreWebView2HostResourceAccessKind.Deny);
+        // Public HTTP page and worker requests are blocked. Direct WebRTC data channels are
+        // independent of HTTP request filtering.
+        core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All,
+            CoreWebView2WebResourceRequestSourceKinds.All);
+        core.WebResourceRequested += (_, e) =>
+        {
+            var uri=e.Request.Uri;
+            // Chromium's built-in PDF viewer may load browser-internal assets; these are not public
+            // HTTP requests, and do not have access to any native host object.
+            bool internalViewer=pdfViewer && (uri.StartsWith("chrome-extension://",StringComparison.Ordinal) ||
+                uri.StartsWith("edge://",StringComparison.Ordinal) || uri=="about:blank");
+            if (OfflineWebBundle.AllowsResource(uri) || internalViewer) return;
+            RejectedExternalRequests++;
+            e.Response=core.Environment.CreateWebResourceResponse(
+                new MemoryStream(Array.Empty<byte>(),writable:false),403,"Offline mode","Content-Type: text/plain");
+        };
+    }
+
+    private async Task OpenBundledPdfAsync(CoreWebView2 parent,OfflineWebBundle bundle,CoreWebView2NewWindowRequestedEventArgs request)
+    {
+        var deferral=request.GetDeferral();
+        request.Handled=true;
+        var requested=request.Uri;
+        var viewer=new WebView2();
+        var popup=new Window
+        {
+            Title="Transferio · Local PDF preview",Owner=this,Width=850,Height=650,
+            WindowStartupLocation=WindowStartupLocation.CenterOwner,Icon=Icon,Content=viewer
+        };
+        bool popupClosed=false;
+        popup.Closed+=(_,_)=>{popupClosed=true;viewer.Dispose();};
+        try
+        {
+            popup.Show();
+            await viewer.EnsureCoreWebView2Async(parent.Environment);
+            if (closed || popupClosed) return;
+            var core=viewer.CoreWebView2;
+            core.Settings.AreHostObjectsAllowed=false;
+            core.Settings.IsWebMessageEnabled=false;
+            core.Settings.AreDevToolsEnabled=false;
+            core.Settings.AreDefaultContextMenusEnabled=false;
+            core.Settings.AreBrowserAcceleratorKeysEnabled=false;
+            ConfigureOfflineResources(core,bundle,pdfViewer:true);
+            core.NavigationStarting+=(_,e)=>{if(e.Uri!=requested && e.Uri!="about:blank")e.Cancel=true;};
+            core.FrameNavigationStarting+=(_,e)=>
+            {
+                if(e.Uri!=requested && e.Uri!="about:blank" &&
+                    !e.Uri.StartsWith("chrome-extension://",StringComparison.Ordinal) &&
+                    !e.Uri.StartsWith("edge://",StringComparison.Ordinal)) e.Cancel=true;
+            };
+            core.NewWindowRequested+=(_,e)=>e.Handled=true;
+            core.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
+            core.ServerCertificateErrorDetected+=(_,e)=>e.Action=CoreWebView2ServerCertificateErrorAction.Cancel;
+            request.NewWindow=core;
+        }
+        catch (Exception)
+        {
+            if (!popupClosed && !closed)
+            {
+                viewer.Dispose();
+                popup.Content=new System.Windows.Controls.TextBlock
+                {
+                    Text="Couldn’t open the PDF preview. Open the saved file on your device.",
+                    Margin=new Thickness(20),TextWrapping=TextWrapping.Wrap
+                };
+            }
+        }
+        finally { deferral.Complete(); }
     }
 
     private void Fail(string explanation)
