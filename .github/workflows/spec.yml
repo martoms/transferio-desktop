@@ -19,4 +19,4 @@ jobs:
       - name: Strict OpenSpec validation (2.4.1)
         run: npx --yes --package=@fission-ai/openspec@2.4.1 -- openspec validate --all --strict --no-interactive
       - name: Completion gate behavior
-        run: node --test tools/feature-complete.test.mjs
+        run: node --test tools/feature-complete.test.mjs tools/prepare-offline-bundle.test.mjs

@@ -19,3 +19,20 @@ Baseline: [web README and changelog at a75a70f](https://github.com/martoms/trans
 [Trust setup and physical test card](pairing-gate.md) • [Feature completion](feature-workflow.md) • [Remaining browser parity](../openspec/changes/close-browser-parity-gaps/)
 
 Implementation and hosted testing may continue while no physical phone is available. Leave platform acceptance and release claims open until tested. An Android APK or native companion is outside the current browser-first effort.
+
+
+## Shared direct offline workspace
+
+Direct offline mode runs a pinned build of the web application rather than duplicating
+its WebRTC protocol. It uses a dedicated, local HTTPS virtual host and a separate
+WebView2 profile. No public page assets or signaling requests are allowed in this
+mode. The existing online website mode and native browser LAN workspace remain
+selectable. For a browser without a prior cached/installed app shell, use the
+browser LAN procedure or get the app while online.
+
+Release evidence must include decoded offer and reply QR interoperability on the
+actual packaged desktop shell, text/file bytes both directions without public
+signaling, and separate physical Android/iPhone browser tests with WAN and mobile
+data disabled. Camera-free code import is an alternative to scanning a QR; it is
+the full invitation/reply code, not a short offline lookup number. Direct paths
+may still be blocked by guest network isolation or OS/browser network restrictions.

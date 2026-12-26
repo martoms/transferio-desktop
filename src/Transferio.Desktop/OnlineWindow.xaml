@@ -5,10 +5,13 @@
  <DockPanel>
   <Border DockPanel.Dock="Top" Background="{DynamicResource Soft}" Padding="16,7">
    <DockPanel>
-    <Button DockPanel.Dock="Right" Content="Use offline" Click="Offline_Click" AutomationProperties.Name="Use offline LAN mode"/>
+    <WrapPanel DockPanel.Dock="Right">
+     <Button x:Name="SwitchMode" Content="Use offline" Click="SwitchMode_Click" AutomationProperties.Name="Use offline mode"/>
+     <Button x:Name="BrowserLan" Visibility="Collapsed" Content="Browser LAN" Click="BrowserLan_Click" AutomationProperties.Name="Use browser LAN setup"/>
+    </WrapPanel>
     <StackPanel VerticalAlignment="Center">
-     <TextBlock Text="Online" FontWeight="SemiBold"/>
-     <TextBlock Text="Internet for pairing · Direct device-to-device transfers" FontSize="12" Style="{StaticResource SecondaryText}"/>
+     <TextBlock x:Name="ModeTitle" Text="Online" FontWeight="SemiBold"/>
+     <TextBlock x:Name="ModeDescription" Text="Internet for pairing · Direct device-to-device transfers" FontSize="12" Style="{StaticResource SecondaryText}"/>
     </StackPanel>
    </DockPanel>
   </Border>
@@ -22,7 +25,7 @@
      <ProgressBar x:Name="Loading" IsIndeterminate="True" Height="5" Foreground="{DynamicResource Accent}" Margin="0,6,0,16"/>
      <WrapPanel x:Name="ProblemActions" Visibility="Collapsed">
       <Button Content="Try again" Style="{StaticResource Primary}" Click="Retry_Click"/>
-      <Button Content="Open website (new session)" Click="Browser_Click"/>
+      <Button x:Name="OpenWebsite" Content="Open website (new session)" Click="Browser_Click"/>
      </WrapPanel>
      <TextBlock x:Name="PreferenceNotice" Margin="0,10,0,0" Style="{StaticResource SecondaryText}"/>
     </StackPanel>

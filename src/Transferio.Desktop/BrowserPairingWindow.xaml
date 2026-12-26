@@ -10,7 +10,10 @@
  <DockPanel>
   <Border DockPanel.Dock="Top" Background="{DynamicResource Soft}" Padding="16,7">
    <DockPanel>
-    <Button DockPanel.Dock="Right" Content="Use online" Click="Online_Click" x:Name="UseOnline" AutomationProperties.Name="Use online mode"/>
+    <WrapPanel DockPanel.Dock="Right">
+     <Button Content="Use online" Click="Online_Click" x:Name="UseOnline" AutomationProperties.Name="Use online mode"/>
+     <Button Content="Direct offline" Click="DirectOffline_Click" x:Name="UseDirectOffline" Visibility="Collapsed" AutomationProperties.Name="Use direct offline mode"/>
+    </WrapPanel>
     <StackPanel Orientation="Vertical" VerticalAlignment="Center">
      <TextBlock Text="Offline LAN" FontWeight="SemiBold"/>
      <TextBlock Text="Local network only · No internet used" Style="{StaticResource SecondaryText}" FontSize="12"/>

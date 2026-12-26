@@ -7,7 +7,8 @@ public sealed record TransferSettings(
     ThemeMode Theme = ThemeMode.System,
     bool AutoAcceptNewFiles = false,
     string? DownloadDirectory = null,
-    bool PreferOffline = false);
+    bool PreferOffline = false,
+    bool PreferBrowserLan = false);
 
 public sealed class SettingsStore
 {
