@@ -107,16 +107,19 @@ internal static class Program
             Require(invite is not null && OnlineWindow.SameOrigin(origin,invite) && invite.Contains("#join="));
             Pass("synthetic QR decodes to real first-party invite link");
             stage = "scan and verify with phone-size Edge";
-            await guest.GotoAsync(origin.AbsoluteUri);
+            // A camera scan opens a fresh document. Navigating an already-running SPA to its own fragment does not restart pairing.
             // Pass the short-lived synthetic invitation directly to the phone's address bar.
             await guest.EvaluateAsync("(url)=>location.replace(url)",invite);
             var guestDigits = guest.GetByLabel("Verification digits");
             await guestDigits.WaitForAsync();
+            Pass("fresh web document scans and reaches verification");
+            stage = "prove same digits and confirm before choosing files";
             string? desktopDigits = await Eval<string>(web,"document.querySelector('[aria-label=\"Verification digits\"]')?.textContent");
             Require(!string.IsNullOrWhiteSpace(desktopDigits) && desktopDigits == await guestDigits.InnerTextAsync());
             Require(await Eval<bool>(web,"!document.querySelector('#choose-files')"));
             Require(await guest.GetByRole(AriaRole.Button,new() { Name="Codes match",Exact=true }).IsVisibleAsync());
             await guest.GetByRole(AriaRole.Button,new() { Name="Codes match",Exact=true }).ClickAsync();
+            stage = "confirmed mobile peer activates the desktop workspace";
             await WaitAsync(async () => await Eval<bool>(web,"Boolean(document.querySelector('#choose-files'))"));
             Pass("phone-size Edge joins the web invitation; six-digit verification before sharing");
 
