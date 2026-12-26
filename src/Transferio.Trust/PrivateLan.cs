@@ -37,12 +37,17 @@ public static class PrivateLan
         return b[0] == 10 || b[0] == 172 && b[1] is >= 16 and <= 31 || b[0] == 192 && b[1] == 168;
     }
 
-    public static Task<IReadOnlyList<LanEndpoint>> DiscoverAsync(CancellationToken token = default) =>
-        Task.Run<IReadOnlyList<LanEndpoint>>(() => {
+    public static async Task<IReadOnlyList<LanEndpoint>> DiscoverAsync(CancellationToken token = default) =>
+        (await InspectAsync(token).ConfigureAwait(false)).Endpoints;
+
+    // Reasons are local UI diagnostics only. A blocked adapter is NEVER a selectable endpoint.
+    public static Task<LanDiscovery> InspectAsync(CancellationToken token = default) =>
+        Task.Run(() => {
             token.ThrowIfCancellationRequested();
-            if (!OperatingSystem.IsWindows()) return Array.Empty<LanEndpoint>();
+            if (!OperatingSystem.IsWindows()) return new LanDiscovery([], [LanIssue.ProfileUnavailable]);
             try { return DiscoverWindows(token); }
-            catch (Exception e) when (e is not OperationCanceledException and not OutOfMemoryException) { return Array.Empty<LanEndpoint>(); }
+            catch (Exception e) when (e is not OperationCanceledException and not OutOfMemoryException)
+            { return new LanDiscovery([], [LanIssue.ProfileUnavailable]); }
         }, token);
 
     public static async Task<bool> IsStillPrivateAsync(LanEndpoint selected, CancellationToken token = default) {
@@ -56,25 +61,42 @@ public static class PrivateLan
         profiles.Count > 0 && profiles.All(p => p.Category == 1 && p.Id != Guid.Empty && p.Id == profiles[0].Id);
 
     [SupportedOSPlatform("windows")]
-    private static IReadOnlyList<LanEndpoint> DiscoverWindows(CancellationToken token) {
+    private static LanDiscovery DiscoverWindows(CancellationToken token) {
         var profiles = WindowsProfiles.Read(token);
         var endpoints = new List<LanEndpoint>();
+        var issues = new HashSet<LanIssue>();
         foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces()) {
             token.ThrowIfCancellationRequested();
             if (adapter.OperationalStatus != OperationalStatus.Up ||
-                adapter.NetworkInterfaceType is not (NetworkInterfaceType.Wireless80211 or NetworkInterfaceType.Ethernet or NetworkInterfaceType.GigabitEthernet or NetworkInterfaceType.FastEthernetT) ||
-                !Guid.TryParse(adapter.Id, out var id) || !profiles.TryGetValue(id, out var matches) || !EligibleProfile(matches)) continue;
-            var ip = adapter.GetIPProperties(); var index = ip.GetIPv4Properties()?.Index;
-            if (index is null || !IsPhysical(index.Value,id)) continue;
-            foreach (var unicast in ip.UnicastAddresses) {
-                if (!IsPrivateV4(unicast.Address) || unicast.PrefixLength is < 1 or > 30 ||
-                    unicast.DuplicateAddressDetectionState != DuplicateAddressDetectionState.Preferred) continue;
-                endpoints.Add(new(id,index.Value,adapter.Name,unicast.Address,unicast.PrefixLength) { ProfileId = matches[0].Id });
-            }
+                adapter.NetworkInterfaceType is not (NetworkInterfaceType.Wireless80211 or NetworkInterfaceType.Ethernet or NetworkInterfaceType.GigabitEthernet or NetworkInterfaceType.FastEthernetT)) continue;
+            try {
+                var ip = adapter.GetIPProperties(); var index = ip.GetIPv4Properties()?.Index;
+                if (!Guid.TryParse(adapter.Id, out var id) || index is null) { issues.Add(LanIssue.NoPrivateIPv4); continue; }
+                if (!IsPhysical(index.Value,id)) continue;
+                profiles.TryGetValue(id, out var matches);
+                if (!EligibleProfile(matches ?? [])) {
+                    issues.Add(ClassifyBlockedProfile(matches ?? []));
+                    continue;
+                }
+                var count = endpoints.Count;
+                foreach (var unicast in ip.UnicastAddresses) {
+                    if (!IsPrivateV4(unicast.Address) || unicast.PrefixLength is < 1 or > 30 ||
+                        unicast.DuplicateAddressDetectionState != DuplicateAddressDetectionState.Preferred) continue;
+                    endpoints.Add(new(id,index.Value,adapter.Name,unicast.Address,unicast.PrefixLength) { ProfileId = matches![0].Id });
+                }
+                if (count == endpoints.Count) issues.Add(LanIssue.NoPrivateIPv4);
+            } catch (NetworkInformationException) { issues.Add(LanIssue.ProfileUnavailable); }
         }
-        return endpoints.Where(x => endpoints.Count(e => e.Address.Equals(x.Address)) == 1)
+        var unique = endpoints.Where(x => endpoints.Count(e => e.Address.Equals(x.Address)) == 1)
             .OrderBy(x=>x.InterfaceIndex).ThenBy(x=>x.Address.ToString()).ToArray();
+        if (unique.Length != endpoints.Count) issues.Add(LanIssue.DuplicateAddress);
+        if (unique.Length == 0 && issues.Count == 0) issues.Add(LanIssue.NoPhysicalConnection);
+        return new LanDiscovery(unique, issues.ToArray());
     }
+
+    internal static LanIssue ClassifyBlockedProfile(IReadOnlyList<(Guid Id,int Category)> rows) =>
+        rows.Count != 0 && rows.All(p => p.Category == 0) ? LanIssue.PublicNetwork :
+        rows.Count != 0 && rows.All(p => p.Category == 2) ? LanIssue.ManagedNetwork : LanIssue.ProfileUnavailable;
 
     // MIB_IF_ROW2 prefix, followed by an oversized reserved tail for the native counters.
     // Windows SDK netioapi.h: IF_MAX_STRING_SIZE=256, IF_MAX_PHYS_ADDRESS_LENGTH=32.
@@ -93,6 +115,13 @@ public static class PrivateLan
     private static bool IsPhysical(int index,Guid id) {
         var row = new IfRow { Index=(uint)index };
         return GetIfEntry2(ref row) == 0 && row.Id == id && row.TunnelType == 0 &&
-            (row.Flags & 7) == 5; // HardwareInterface + ConnectorPresent; no FilterInterface.
+            PhysicalFlags(row.Flags, row.Type);
+    }
+
+    // ConnectorPresent refers to a physical connector, not whether wireless is connected.
+    // Keep requiring a hardware, non-filter interface. Ethernet still requires the connector.
+    internal static bool PhysicalFlags(byte flags, uint type) {
+        const int hardware = 1, filter = 2, connector = 4;
+        return (flags & (hardware | filter)) == hardware && (type == 71 || (flags & connector) != 0);
     }
 }

@@ -14,6 +14,15 @@ Check(PrivateLan.EligibleProfile(new[]{(id,1)}),"private classified profile");
 Check(!PrivateLan.EligibleProfile(new[]{(id,0)}) && !PrivateLan.EligibleProfile(new[]{(id,2)}) &&
       !PrivateLan.EligibleProfile(new[]{(id,1),(Guid.NewGuid(),1)}) && !PrivateLan.EligibleProfile(Array.Empty<(Guid,int)>()),"public, domain, ambiguous and unknown fail closed");
 
+Check(PrivateLan.ClassifyBlockedProfile([(id,0)]) == LanIssue.PublicNetwork &&
+      PrivateLan.ClassifyBlockedProfile([(id,2)]) == LanIssue.ManagedNetwork &&
+      PrivateLan.ClassifyBlockedProfile([(id,0),(id,1)]) == LanIssue.ProfileUnavailable &&
+      PrivateLan.ClassifyBlockedProfile([]) == LanIssue.ProfileUnavailable, "diagnose distinct blocked profiles without admitting them");
+Check(PrivateLan.PhysicalFlags(1,71) && PrivateLan.PhysicalFlags(5,6) && !PrivateLan.PhysicalFlags(1,6) &&
+      !PrivateLan.PhysicalFlags(0,71) && !PrivateLan.PhysicalFlags(7,71), "wireless does not require a wired connector; virtual and filters still excluded");
+Check(new LanDiscovery([], [LanIssue.PublicNetwork]).Guidance.Contains("leave it Public") &&
+      new LanDiscovery([], [LanIssue.ManagedNetwork]).Guidance.Contains("administrator"), "safe actionable blocked network guidance");
+
 var dir=Directory.CreateTempSubdirectory("transferio-fixture-");
 try {
     var path=Path.Combine(dir.FullName,"public.cer");
