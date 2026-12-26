@@ -21,6 +21,12 @@ public partial class App : Application
             return;
         }
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        // Read-only support probe: never reports network names, IPs, profile IDs or user data.
+        if (e.Args is ["--network-check"]) {
+            var state = await Transferio.Trust.PrivateLan.InspectAsync();
+            Console.WriteLine($"Eligible connections: {state.Endpoints.Count}; diagnostic: {string.Join(", ", state.Issues)}");
+            Shutdown(0); return;
+        }
         int result = 2;
         DesktopData.ApplyTheme();
         if (e.Args.Length == 1 && e.Args[0] == "--self-test")

@@ -30,7 +30,7 @@
      <StackPanel x:Name="Hero" VerticalAlignment="Center" Margin="12,10,30,16" MaxWidth="455">
       <TextBlock x:Name="HeroTitle" FontSize="43" FontWeight="Bold" TextWrapping="Wrap"><Run Text="Send "/><Run Text="text and files" Foreground="{DynamicResource Accent}"/><Run Text=" between devices."/></TextBlock>
       <TextBlock Text="Share links, photos and documents directly between your PC and phone. No account or internet needed." FontSize="17" Style="{StaticResource SecondaryText}" Margin="0,12,0,0"/>
-      <Image x:Name="Art" Source="{DynamicResource HeroArt}" MaxHeight="176" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" Margin="0,22,0,0" AutomationProperties.AccessibilityView="Raw"/>
+      <Image x:Name="Art" Source="{DynamicResource HeroArt}" MaxHeight="176" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" Margin="0,22,0,0" IsHitTestVisible="False"/>
      </StackPanel>
      <Border x:Name="PairCard" Grid.Column="1" Style="{StaticResource Card}" MaxWidth="770" HorizontalAlignment="Stretch">
       <StackPanel>
