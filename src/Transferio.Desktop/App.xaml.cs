@@ -6,21 +6,25 @@ namespace Transferio.Desktop;
 
 public partial class App : Application
 {
+    private readonly bool integrationHarness;
+    public App() { }
+    // Internal constructor for the non-shipping Windows integration runner.
+    internal App(bool integrationHarness) { this.integrationHarness = integrationHarness; }
+
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        if (e.Args.Length == 0)
+        if (integrationHarness) return;
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        if (e.Args.Length == 0 || e.Args is ["--offline"] || e.Args is ["--online"])
         {
             var settingsLoaded = await DesktopData.LoadAsync();
             DesktopData.ApplyTheme();
-            var shell = new BrowserPairingWindow();
-            if (!settingsLoaded) shell.ReportSettingsUnavailable();
-            shell.Loaded += async (_, _) => await shell.RefreshNetworksAsync();
-            MainWindow = shell;
-            MainWindow.Show();
+            bool offline = e.Args is ["--offline"] || (e.Args.Length == 0 &&
+                (!settingsLoaded || DesktopData.Settings.PreferOffline));
+            ShowWorkspace(offline, settingsLoaded);
             return;
         }
-        ShutdownMode = ShutdownMode.OnExplicitShutdown;
         // Read-only support probe: never reports network names, IPs, profile IDs or user data.
         if (e.Args is ["--network-check"]) {
             var state = await Transferio.Trust.PrivateLan.InspectAsync();
@@ -60,5 +64,43 @@ public partial class App : Application
         }
         Environment.ExitCode = result;
         Shutdown(result);
+    }
+
+    private void ShowWorkspace(bool offline, bool settingsAvailable)
+    {
+        bool? next = null;
+        Window workspace;
+        if (offline)
+        {
+            var local = new BrowserPairingWindow();
+            if (!settingsAvailable) local.ReportSettingsUnavailable();
+            local.Loaded += async (_, _) => await local.RefreshNetworksAsync();
+            local.OnlineRequested += () => { next = false; local.Close(); };
+            workspace = local;
+        }
+        else
+        {
+            var online = new OnlineWindow();
+            online.Loaded += async (_, _) => await online.OpenAsync();
+            online.OfflineRequested += () => { next = true; online.Close(); };
+            workspace = online;
+        }
+        MainWindow = workspace;
+        workspace.Closed += async (_, _) =>
+        {
+            if (next is not bool preferOffline) { Shutdown(); return; }
+            bool saved = true;
+            try
+            {
+                // Save only explicit mode changes, never a transient network failure.
+                if (settingsAvailable)
+                    await DesktopData.SaveSettings(DesktopData.Settings with { PreferOffline = preferOffline });
+                else saved = false;
+            }
+            catch (Exception) { saved = false; }
+            ShowWorkspace(preferOffline, saved);
+            if (!saved && MainWindow is OnlineWindow failed) failed.ReportPreferenceFailure();
+        };
+        workspace.Show();
     }
 }

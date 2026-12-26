@@ -20,7 +20,7 @@ The preview SHALL NOT listen on a LAN address, accept text or files, or present 
 - **THEN** the application exposes no LAN endpoint and does not receive its content
 
 ### Requirement: Branded offline pairing workspace
-The desktop application SHALL open to a bundled Transferio workspace and discover eligible local connections without starting a listener, producing invitations, or modifying Windows network settings.
+When offline mode is selected, the desktop application SHALL open to a bundled Transferio workspace and discover eligible local connections without starting a listener, producing invitations, or modifying Windows network settings.
 
 #### Scenario: Public home Wi-Fi
 - **WHEN** a physical Wi-Fi adapter has a Public profile
@@ -31,5 +31,5 @@ The desktop application SHALL open to a bundled Transferio workspace and discove
 - **THEN** it is preselected; multiple connections require an explicit choice, and invitation startup still requires confirmed certificate trust
 
 #### Scenario: Narrow window or offline startup
-- **WHEN** the app starts disconnected or its window is narrow
+- **WHEN** offline mode opens disconnected or its window is narrow
 - **THEN** the connection workspace remains readable without web assets or a separate setup launcher

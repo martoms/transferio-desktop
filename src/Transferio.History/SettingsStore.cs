@@ -6,7 +6,8 @@ public enum ThemeMode { System, Light, Dark }
 public sealed record TransferSettings(
     ThemeMode Theme = ThemeMode.System,
     bool AutoAcceptNewFiles = false,
-    string? DownloadDirectory = null);
+    string? DownloadDirectory = null,
+    bool PreferOffline = false);
 
 public sealed class SettingsStore
 {

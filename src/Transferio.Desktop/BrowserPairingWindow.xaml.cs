@@ -121,6 +121,16 @@ public partial class BrowserPairingWindow : Window
         catch (Exception) { Feedback.Text = "Open Windows Settings → Network & internet, then choose the active network’s properties."; }
     }
 
+    internal event Action? OnlineRequested;
+    private void Online_Click(object sender, RoutedEventArgs e)
+    {
+        if (closing || busy) return;
+        if ((server is not null || Draft.Text.Length != 0) &&
+            MessageBox.Show(this, "Switching to online ends your local session and discards unfinished transfers or drafts. Saved files remain. Continue?",
+                "Use online mode?", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        OnlineRequested?.Invoke();
+    }
+
     private void Help_Click(object sender, RoutedEventArgs e) =>
         MessageBox.Show(this, "1. Connect this PC and your phone to the same trusted private network.\n\n2. Prepare this PC’s certificate and verify its fingerprint on your phone before trusting it. Do not continue through a certificate warning.\n\n3. Start an invitation, scan the QR code or enter a short-lived code, and confirm the digits on both screens.\n\nIf the invitation won’t open, avoid isolated guest Wi-Fi and check that your private-network firewall allows Transferio. Do not disable the firewall.", "How Transferio works", MessageBoxButton.OK, MessageBoxImage.Information);
     private void Preview_Click(object sender, RoutedEventArgs e) { if (!closing) new ShellWindow { Owner = this }.ShowDialog(); }
@@ -292,6 +302,7 @@ public partial class BrowserPairingWindow : Window
         bool live = !closing && !busy;
         var network = selected;
         Find.IsEnabled = live && idle;
+        UseOnline.IsEnabled = live;
         NetworkSettings.IsEnabled = live && idle;
         NetworkPanel.Visibility = Visible(idle);
         Prepare.Visibility = Visible(network is not null && identity is null);
