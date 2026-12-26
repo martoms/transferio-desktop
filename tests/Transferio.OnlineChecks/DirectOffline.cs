@@ -163,7 +163,10 @@ internal static partial class Program
             stage = "decode captured phone reply QR";
             var reply = await DecodeQrAsync(replyPng);
             stage = "phone QR matches its displayed code";
-            Require(reply == await guest.GetByLabel("Outgoing code",new() {Exact=true}).InputValueAsync());
+            await guest.GetByText("Show full text code",new(){Exact=true}).ClickAsync();
+            var replyField = guest.Locator("details[open] textarea[readonly]");
+            Require(await replyField.CountAsync()==1 && reply==await replyField.InputValueAsync());
+            stage = "import decoded phone reply into native workspace";
             await EnterAsync(web,LabeledField("Enter reply"),reply);
             await ClickAsync(web,Button("Connect devices"));
             Pass("phone-size browser scans offer, renders reply QR and desktop imports the decoded answer");
