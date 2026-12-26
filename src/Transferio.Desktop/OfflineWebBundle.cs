@@ -10,7 +10,7 @@ namespace Transferio.Desktop;
 internal sealed record OfflineWebBundle(string DirectoryPath, string SourceCommit)
 {
     internal static readonly Uri Origin = new("https://transferio-offline.invalid/");
-    internal static readonly Uri EntryPoint = new(Origin, "#offline");
+    internal static readonly Uri EntryPoint = new(Origin, "index.html#offline");
     private const string SourceMetadata = "TransferioOfflineWebSource";
     private const string ManifestMetadata = "TransferioOfflineWebManifestSha256";
     private const string ManifestName = "offline-bundle.json";

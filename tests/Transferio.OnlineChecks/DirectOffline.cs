@@ -111,13 +111,18 @@ internal static partial class Program
             stage = "load exact bundled offline dist";
             desktop.Show();
             await desktop.OpenAsync();
-            await WaitAsync(() => Task.FromResult(desktop.PageReady));
+            stage = "bundled WebView2 navigation";
+            try { await WaitAsync(() => Task.FromResult(desktop.PageReady)); }
+            catch { Console.Error.WriteLine("Offline startup: " + desktop.StartupDiagnostic + $"; blocked={desktop.RejectedExternalRequests}"); throw; }
             var web = desktop.ActiveBrowser ?? throw new InvalidOperationException("No WebView");
             Require(desktop.IsBundled && !web.Settings.AreHostObjectsAllowed && !web.Settings.IsWebMessageEnabled);
             Require(await Eval<bool>(web,"isSecureContext && location.origin === 'https://transferio-offline.invalid' && location.hash === '#offline'"));
+            stage = "phone static offline page";
             await guest.GotoAsync(new Uri(phoneOrigin,"#offline").AbsoluteUri);
             await guest.GetByRole(AriaRole.Button,new() {Name="Join offline invitation",Exact=true}).WaitForAsync();
-            await WaitAsync(async () => await Eval<bool>(web,"Boolean(" + Button("Create offline invitation") + ")"));
+            stage = "bundled offline controls render";
+            try { await WaitAsync(async () => await Eval<bool>(web,"Boolean(" + Button("Create offline invitation") + ")")); }
+            catch { Console.Error.WriteLine("Offline shell: " + desktop.StartupDiagnostic + $"; blocked={desktop.RejectedExternalRequests}"); throw; }
             Pass("packaged secure-context offline web shell and mobile browser initialized without LAN setup or online signaling");
 
             stage = "desktop creates and renders offer";

@@ -67,6 +67,7 @@ public partial class OnlineWindow : Window
     internal bool IsBundled => Bundled;
     internal CoreWebView2? ActiveBrowser => browser?.CoreWebView2;
     internal bool PageReady => pageReady;
+    internal string StartupDiagnostic { get; private set; } = "Not started";
     internal void ReportPreferenceFailure() => PreferenceNotice.Text = "The mode could not be remembered for next launch.";
 
     internal static bool SameOrigin(Uri expected, string? value) =>
@@ -81,6 +82,7 @@ public partial class OnlineWindow : Window
     {
         if (closed || starting || browser is not null) return;
         starting = true;
+        StartupDiagnostic = "Initializing WebView2";
         StatusTitle.Text = "Opening Transferio";
         StatusText.Text = Bundled
             ? "Opening the verified local offline workspace."
@@ -148,6 +150,7 @@ public partial class OnlineWindow : Window
             {
                 if (closed || browser != view || cancelled.Remove(e.NavigationId)) return;
                 deadline.Stop();
+                StartupDiagnostic = $"Navigation: success={e.IsSuccess}, status={e.HttpStatusCode}, error={e.WebErrorStatus}";
                 if (!e.IsSuccess || e.HttpStatusCode >= 400)
                 {
                     _ = Dispatcher.BeginInvoke(new Action(() =>
@@ -178,12 +181,14 @@ public partial class OnlineWindow : Window
         }
         catch (WebView2RuntimeNotFoundException)
         {
+            StartupDiagnostic = "WebView2 runtime unavailable";
             Fail(Bundled
                 ? "Microsoft Edge WebView2 is missing. Browser LAN remains available without this runtime."
                 : "The Microsoft Edge WebView2 runtime is missing. Open Transferio in your usual browser or use offline mode.");
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            StartupDiagnostic = ex.GetType().Name;
             if (!closed) Fail(Bundled
                 ? "The bundled offline workspace failed integrity verification or could not start. Use Browser LAN or reinstall the verified package."
                 : "The online browser is unavailable. Try again, open the website, or use offline mode.");
