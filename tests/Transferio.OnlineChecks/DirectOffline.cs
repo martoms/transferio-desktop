@@ -21,7 +21,7 @@ internal static partial class Program
         Require(await Eval<string>(web,"(" + field + ").value") == text);
     }
 
-    private static async Task<string> DecodeQrAsync(string png)
+    private static async Task<string> DecodeQrAsync(string png,string? bounds=null)
     {
         var psi = new System.Diagnostics.ProcessStartInfo("node")
         {
@@ -29,9 +29,13 @@ internal static partial class Program
         };
         psi.ArgumentList.Add("tests/Transferio.OnlineChecks/decode-qr.cjs");
         psi.ArgumentList.Add(png);
+        if(bounds is not null) psi.ArgumentList.Add(bounds);
         using var decoder = System.Diagnostics.Process.Start(psi) ?? throw new InvalidOperationException("Missing decoder");
-        var token = await decoder.StandardOutput.ReadToEndAsync();
+        var tokenTask = decoder.StandardOutput.ReadToEndAsync();
+        var metricsTask = decoder.StandardError.ReadToEndAsync();
         await decoder.WaitForExitAsync();
+        var token = await tokenTask;
+        Console.WriteLine(await metricsTask);
         Require(decoder.ExitCode == 0 && token.StartsWith("TIO1",StringComparison.Ordinal));
         return token;
     }
@@ -132,10 +136,19 @@ internal static partial class Program
             string offerPng = Path.Combine(temporary,"desktop-offer.png");
             const string qr = "svg[aria-label=\"Offline exchange QR\"]";
             await WaitAsync(async () => await Eval<bool>(web,"Boolean(document.querySelector('" + qr.Replace("'","\\'") + "'))"));
-            await Task.Delay(200); // Allow the dense rendered QR to reach the native surface.
+            // Scroll the actual QR into view as a user would. Decode its captured screen pixels,
+            // not the SVG source or the invitation textarea. Cropping merely focuses the scan;
+            // it does not enlarge or reconstruct the QR.
+            await web.ExecuteScriptAsync("document.querySelector('" + qr + "').scrollIntoView({block:'center'})");
+            await Task.Delay(200);
+            var geometry=await Eval<string>(web,"JSON.stringify((()=>{const e=document.querySelector('" + qr +
+                "'),r=e.getBoundingClientRect();return {left:r.left,top:r.top,width:r.width,height:r.height,viewportWidth:innerWidth,viewportHeight:innerHeight,modules:e.viewBox.baseVal.width}})())");
+            Console.WriteLine("Native QR geometry: " + geometry);
             using (var png = File.Create(offerPng))
                 await web.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,png);
-            var offer = await DecodeQrAsync(offerPng);
+            stage = "decode captured native offer QR";
+            var offer = await DecodeQrAsync(offerPng,geometry);
+            stage = "native offer matches its displayed code";
             Require(offer == await Eval<string>(web,"(" + outgoingCode + ").value"));
             Pass("native WebView renders and decodes the actual one-time offline offer QR");
 
@@ -147,7 +160,9 @@ internal static partial class Program
             await guestQr.WaitForAsync();
             var replyPng = Path.Combine(temporary,"phone-reply.png");
             await guestQr.ScreenshotAsync(new() {Path=replyPng});
+            stage = "decode captured phone reply QR";
             var reply = await DecodeQrAsync(replyPng);
+            stage = "phone QR matches its displayed code";
             Require(reply == await guest.GetByLabel("Outgoing code",new() {Exact=true}).InputValueAsync());
             await EnterAsync(web,LabeledField("Enter reply"),reply);
             await ClickAsync(web,Button("Connect devices"));

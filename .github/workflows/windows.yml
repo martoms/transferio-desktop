@@ -11,9 +11,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     env:
-      TRANSFERIO_WEB_SOURCE: 63a8f623fd4e4131a7638f9fc9b555a16b33fb58
+      TRANSFERIO_WEB_SOURCE: 35fa8b0ff2bce722b58b11c9a100ab32c86ea8d2
       # Enable only by pinning a verified web commit with the shared offline route.
-      TRANSFERIO_OFFLINE_WEB_SOURCE: 63a8f623fd4e4131a7638f9fc9b555a16b33fb58
+      TRANSFERIO_OFFLINE_WEB_SOURCE: 35fa8b0ff2bce722b58b11c9a100ab32c86ea8d2
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -192,6 +192,10 @@ jobs:
               $fontNotices = @(Get-ChildItem -LiteralPath $font -File | Where-Object { $_.Name -match '^(LICENSE|OFL)' })
               if (!$fontNotices.Count) { throw 'Bundled Inter font notice missing.' }
               foreach ($notice in $fontNotices) { Copy-Item -LiteralPath $notice.FullName -Destination (Join-Path $notices ('Web-Inter-' + $notice.Name)) }
+              $qrPackage = Join-Path $fixture 'node_modules/@zxing/library'
+              $qrNotices = @(Get-ChildItem -LiteralPath $qrPackage -File | Where-Object { $_.Name -match '^(LICENSE|NOTICE|COPYING)' })
+              if (!$qrNotices.Count) { throw 'Bundled ZXing license missing.' }
+              foreach ($notice in $qrNotices) { Copy-Item -LiteralPath $notice.FullName -Destination (Join-Path $notices ('Web-ZXing-' + $notice.Name)) }
             }
             $cache = ((dotnet nuget locals global-packages --list) -replace '^global-packages:\s*','').Trim()
             $deps = Get-Content -Raw (Join-Path $out 'Transferio.deps.json') | ConvertFrom-Json -AsHashtable
