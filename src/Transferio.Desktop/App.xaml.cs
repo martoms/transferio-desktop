@@ -49,6 +49,29 @@ public partial class App : Application
                 var sample = new Transferio.Trust.LanEndpoint(Guid.NewGuid(), 3, "Synthetic Wi-Fi", System.Net.IPAddress.Parse("192.168.20.4"), 24) { ProfileId = Guid.NewGuid() };
                 pairing.ApplyNetworkScan(new Transferio.Trust.LanDiscovery([sample], []));
                 if (pairing.Addresses.SelectedIndex != 0 || !pairing.Prepare.IsEnabled || pairing.NetworkSettings.Visibility == Visibility.Visible || pairing.Start.IsEnabled) throw new InvalidOperationException("Private network choice and trust gate");
+                pairing.ApplyPreparedIdentity(Transferio.Trust.TrustIdentity.Create(sample.Address,DateTimeOffset.UtcNow),false);
+                if (pairing.TrustPanel.Visibility != Visibility.Visible || pairing.Start.IsEnabled) throw new InvalidOperationException("New identity must require verified setup");
+                pairing.Trusted.IsChecked = true;
+                if (!pairing.Start.IsEnabled) throw new InvalidOperationException("Explicit setup acknowledgement unlocks the pairing action");
+                pairing.ApplyPreparedIdentity(Transferio.Trust.TrustIdentity.Create(sample.Address,DateTimeOffset.UtcNow),true);
+                if (pairing.Trusted.IsChecked == true || pairing.TrustPanel.Visibility != Visibility.Collapsed ||
+                    pairing.RememberedPanel.Visibility != Visibility.Visible || !pairing.Start.IsEnabled ||
+                    pairing.InvitePanel.Visibility != Visibility.Collapsed) throw new InvalidOperationException("Remembered identity should expose one action without another trust checkbox or listener");
+                await WorkspaceSmoke.CheckRememberedLayout(pairing);
+
+                // Loopback only; no network profile, firewall or trust-store changes. The actual UI's
+                // presentation method must render both entry routes immediately and clear them on stop.
+                using (var fixture = WorkspaceSmoke.LoopbackCertificate())
+                await using (var local = await Transferio.Pairing.PairingServer.StartTestAsync(fixture,_=>Task.FromResult(true),TimeProvider.System))
+                {
+                    pairing.PresentInvitation(local);
+                    var manual = local.GetManualInvite();
+                    if (!manual.Enabled || manual.Code?.Length != 8 || pairing.ManualCode.Text != manual.Code ||
+                        pairing.ManualSecret.Visibility != Visibility.Visible || pairing.InviteQr.Source is null ||
+                        pairing.InvitePanel.Visibility != Visibility.Visible) throw new InvalidOperationException("Explicit pairing action did not show code and QR");
+                    await pairing.StopSession();
+                    if (pairing.ManualCode.Text.Length != 0 || pairing.InviteQr.Source is not null) throw new InvalidOperationException("Stopped invitation still visible");
+                }
                 pairing.ApplyNetworkScan(new Transferio.Trust.LanDiscovery([sample, sample with { InterfaceIndex = 4 }], []));
                 if (pairing.Addresses.SelectedIndex != -1 || pairing.Prepare.IsEnabled) throw new InvalidOperationException("Ambiguous adapter auto-selected");
                 var qr = BrowserPairingWindow.LocalQr("https://example.invalid/#synthetic-test");

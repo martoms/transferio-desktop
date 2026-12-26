@@ -50,46 +50,71 @@
         <TextBlock x:Name="NetworkHint" Text="Checking available connections…" Foreground="{DynamicResource Muted}" Margin="0,4,0,10" AutomationProperties.LiveSetting="Polite"/>
         <ComboBox x:Name="Addresses" Visibility="Collapsed" Margin="0,2,0,10" MinHeight="38" AutomationProperties.Name="Private network" SelectionChanged="Selected_Changed"/>
         <WrapPanel><Button x:Name="NetworkSettings" Content="Open network settings" Visibility="Collapsed" Click="NetworkSettings_Click"/><Button x:Name="Find" Content="_Check again" Click="Find_Click"/></WrapPanel>
-        <WrapPanel><Button x:Name="Prepare" Style="{StaticResource Primary}" Content="_Prepare certificate" Click="Prepare_Click" Visibility="Collapsed" IsEnabled="False"/><Button x:Name="Forget" Content="Forget stored _identity…" Click="Forget_Click" Visibility="Collapsed" IsEnabled="False"/></WrapPanel>
+        <WrapPanel><Button x:Name="Prepare" Style="{StaticResource Primary}" Content="Set up offline pairing once" Click="Prepare_Click" Visibility="Collapsed" IsEnabled="False"/><Button x:Name="Forget" Content="Forget stored _identity…" Click="Forget_Click" Visibility="Collapsed" IsEnabled="False"/></WrapPanel>
        </StackPanel>
-   <StackPanel x:Name="TrustPanel" Visibility="Collapsed">
-    <TextBlock Text="Trust this PC on your phone" Style="{StaticResource Step}"/>
-    <TextBlock Text="This phone must trust the public root belonging to this PC. Only install it on a device you own or administer. A trusted root changes device-wide trust. Never install a root from an unverified website, QR, email or chat."/>
-    <TextBlock Margin="0,8,0,4" Text="Export the public .cer file and transfer it independently, for example by USB. Before trusting it, compare its complete SHA-256 fingerprint with the one below. If the phone cannot show the fingerprint, verify the transferred file on a trusted device before installing. If you can't verify it, stop."/>
-    <Button x:Name="Export" HorizontalAlignment="Left" Content="_Export public certificate…" Click="Export_Click"/>
-    <TextBlock Text="Public root certificate name" FontWeight="SemiBold"/>
-    <TextBox x:Name="RootLabelBox" IsReadOnly="True" TextWrapping="Wrap" AutomationProperties.Name="Public root certificate name"/>
-    <TextBlock Margin="0,4,0,0" Text="Record this certificate name and fingerprint before trusting it. Use the name to find and remove the old root on your phone if your PC address or identity changes."/>
-    <TextBlock Text="Root certificate SHA-256" FontWeight="SemiBold"/>
-    <TextBox x:Name="Fingerprint" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas" AutomationProperties.Name="Public root SHA-256 fingerprint"/>
-    <TextBlock x:Name="Validity" Margin="0,4,0,0"/>
-    <Expander Header="Manual phone setup and removal" Margin="0,6"><TextBlock Text="Android: install the verified file as a CA certificate in your certificate or security settings. iPhone: install the verified certificate profile, then explicitly enable full trust in Certificate Trust Settings. Menu names vary. Do not bypass browser certificate warnings. Remove the root from the phone when you no longer use it, replace the PC identity, or change its address. Forgetting it here cannot remove it from your phone."/></Expander>
-    <CheckBox x:Name="Trusted" Margin="0,6" Checked="Trust_Changed" Unchecked="Trust_Changed"><TextBlock Text="I verified the fingerprint and trust this PC's public root on my phone."/></CheckBox>
-    <WrapPanel><Button Style="{StaticResource Primary}" x:Name="Start" IsEnabled="False" Content="_Start secure invitation" Click="Start_Click"/></WrapPanel>
+   <StackPanel x:Name="RememberedPanel" Visibility="Collapsed" Margin="0,3,0,8">
+    <TextBlock Text="This PC's phone setup is remembered" FontWeight="SemiBold" FontSize="17"/>
+    <TextBlock Text="Show a fresh pairing code and QR. On a new phone or after removing the trusted certificate, review phone setup first." Style="{StaticResource SecondaryText}" Margin="0,4,0,7"/>
    </StackPanel>
+   <StackPanel x:Name="TrustPanel" Visibility="Collapsed">
+    <TextBlock Text="One-time phone setup" Style="{StaticResource Step}"/>
+    <TextBlock Text="Your phone browser must trust this PC's exact HTTPS certificate first. Installing a CA root changes device-wide trust. Only do this on a phone you own or administer." Margin="0,0,0,8"/>
+    <TextBlock Text="1. Save the public certificate" FontWeight="SemiBold"/>
+    <Button x:Name="Export" HorizontalAlignment="Left" Content="Save certificate (.cer)" Click="Export_Click" Margin="0,4,0,6"/>
+    <TextBlock Text="2. Copy it to your phone over trusted USB and verify the full fingerprint before installing it." FontWeight="SemiBold" TextWrapping="Wrap"/>
+    <TextBlock Text="Public root name (keep for removal)" Style="{StaticResource SecondaryText}" Margin="0,5,0,2"/>
+    <TextBox x:Name="RootLabelBox" IsReadOnly="True" TextWrapping="Wrap" AutomationProperties.Name="Public root certificate name"/>
+    <TextBlock Text="SHA-256 fingerprint" Style="{StaticResource SecondaryText}" Margin="0,5,0,2"/>
+    <TextBox x:Name="Fingerprint" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas" AutomationProperties.Name="Public root SHA-256 fingerprint"/>
+    <TextBlock x:Name="Validity" Margin="0,4,0,0" Style="{StaticResource SecondaryText}" FontSize="12"/>
+    <Expander Header="How to verify, install and remove on your phone" Margin="0,8">
+     <StackPanel Margin="0,6">
+      <TextBlock Text="Android: copy the exported file directly over USB. Compare the complete SHA-256 of the exact file to be installed with the fingerprint above. If your phone cannot display it, read the copied file back over the same trusted USB connection into a new PC filename and hash that copy (Get-FileHash -Algorithm SHA256 -LiteralPath &lt;file&gt;). In Security settings, install that verified file as a CA certificate. Menu names vary. Do not enable USB debugging."/>
+      <TextBlock Margin="0,8" Text="iPhone/iPad: use a separately verified trusted route such as Apple Configurator on a trusted Mac. Windows-only iPhone certificate onboarding is not yet verified. If you cannot verify the exact certificate, stop."/>
+      <TextBlock Text="Never install trust from an unverified website, QR, email or chat and never continue through a certificate warning. Remove only the named Transferio root from your phone when its identity/address changes or you no longer use it. Forgetting the PC identity does not remove phone trust."/>
+     </StackPanel>
+    </Expander>
+    <TextBlock Text="3. Confirm the verified setup" FontWeight="SemiBold"/>
+    <CheckBox x:Name="Trusted" Margin="0,8" Checked="Trust_Changed" Unchecked="Trust_Changed"><TextBlock Text="I verified the fingerprint and installed this PC's matching certificate on my phone. Remember this exact setup for next time."/></CheckBox>
+   </StackPanel>
+   <Button Style="{StaticResource Primary}" x:Name="Start" Visibility="Collapsed" IsEnabled="False" Content="Show pairing code &amp; QR" Click="Start_Click" HorizontalAlignment="Left" Margin="0,6,0,8"/>
+   <WrapPanel x:Name="RememberedActions" Visibility="Collapsed" Margin="0,0,0,7">
+    <Button x:Name="ReviewPhoneSetup" Content="Review phone setup" Click="ReviewPhoneSetup_Click"/>
+    <Button x:Name="ConnectionDetails" Content="Connection details" Click="ConnectionDetails_Click"/>
+   </WrapPanel>
    <StackPanel x:Name="InvitePanel" Visibility="Collapsed">
-    <TextBlock Style="{StaticResource Step}" Text="Scan with your phone"/>
-    <TextBlock Text="Scan from the phone's camera on the same private LAN. If HTTPS gives a warning, stop. This invitation is private, expires, and can be claimed once."/>
-    <Border Background="White" BorderBrush="{DynamicResource Accent}" BorderThickness="2" CornerRadius="16" Padding="6" HorizontalAlignment="Center" Margin="0,10"><Image x:Name="InviteQr" Width="200" Height="200" HorizontalAlignment="Left" Stretch="Uniform" Margin="0,7" RenderOptions.BitmapScalingMode="NearestNeighbor" AutomationProperties.Name="Single-use private pairing QR code"/></Border>
-    <TextBlock Text="Alternative: select and copy the complete URL. Do not share it or use a synced clipboard."/>
-    <TextBox x:Name="InviteAddress" IsReadOnly="True" TextWrapping="Wrap" AutomationProperties.Name="Full one-time invitation URL including its private secret"/>
-    <TextBlock x:Name="InvitationClock" Margin="0,6,0,0" AutomationProperties.Name="Invitation time remaining"/>
-    <Button x:Name="ExtendInvitation" HorizontalAlignment="Left" Content="Add _2 minutes to QR invitation" Click="ExtendInvitation_Click" Margin="0,6,8,6"/>
-    <Expander Header="Enter the address and a code instead" Margin="0,6,0,0">
-     <StackPanel Margin="0,7,0,0">
-      <TextBlock Text="On the same private network, open this exact HTTPS address in your phone browser. Stop if you see a certificate warning."/>
+    <TextBlock Style="{StaticResource Step}" Text="Pair with your phone"/>
+    <TextBlock Text="Use the same private LAN. Scan the QR or open the exact HTTPS address and enter the code. If your browser shows a certificate warning, disconnect and review phone setup." Style="{StaticResource SecondaryText}"/>
+    <Grid Margin="0,8,0,0">
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <Grid.ColumnDefinitions><ColumnDefinition x:Name="QrColumn" Width="*"/><ColumnDefinition x:Name="CodeColumn" Width="*"/></Grid.ColumnDefinitions>
+     <StackPanel Margin="0,0,12,12" VerticalAlignment="Top">
+      <TextBlock Text="Scan QR with your camera" FontWeight="SemiBold"/>
+      <Border Background="White" BorderBrush="{DynamicResource Accent}" BorderThickness="2" CornerRadius="16" Padding="6" HorizontalAlignment="Center" Margin="0,7"><Image x:Name="InviteQr" Width="200" Height="200" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor" AutomationProperties.Name="Single-use private pairing QR code"/></Border>
+      <TextBlock x:Name="InvitationClock" AutomationProperties.Name="Invitation time remaining" Style="{StaticResource SecondaryText}"/>
+      <Button x:Name="ExtendInvitation" HorizontalAlignment="Left" Content="Add 2 minutes to QR" Click="ExtendInvitation_Click" Margin="0,6,0,0"/>
+     </StackPanel>
+     <StackPanel x:Name="CodeMethod" Grid.Column="1" VerticalAlignment="Top" Margin="0,0,0,12">
+      <TextBlock Text="Pairing code" FontWeight="SemiBold"/>
+      <StackPanel x:Name="ManualSecret" Visibility="Collapsed">
+       <TextBox x:Name="ManualCode" IsReadOnly="True" FontFamily="Consolas" FontSize="28" FontWeight="SemiBold" AutomationProperties.Name="Temporary 8-digit entry code" Margin="0,6,0,2"/>
+       <TextBlock x:Name="ManualClock" AutomationProperties.Name="Entry code time and attempts remaining" Style="{StaticResource SecondaryText}" Margin="0,0,0,8"/>
+      </StackPanel>
+      <TextBlock Text="Open this address on your phone, then enter the code." Margin="0,4,0,0"/>
       <TextBox x:Name="ManualAddress" IsReadOnly="True" TextWrapping="Wrap" Margin="0,4,0,5" AutomationProperties.Name="Exact trusted HTTPS address, no entry code"/>
       <WrapPanel>
-       <Button x:Name="CopyManualAddress" Content="_Copy address" Click="CopyManualAddress_Click"/>
-       <Button x:Name="GenerateManualCode" Content="_Generate entry code" Click="GenerateManualCode_Click"/>
-       <Button x:Name="DisableManualCode" Content="Turn code _off" Click="DisableManualCode_Click"/>
+       <Button x:Name="CopyManualAddress" Content="Copy address" Click="CopyManualAddress_Click"/>
+       <Button x:Name="GenerateManualCode" Content="Generate entry code" Click="GenerateManualCode_Click"/>
+       <Button x:Name="DisableManualCode" Content="Turn code off" Click="DisableManualCode_Click"/>
       </WrapPanel>
-      <TextBlock x:Name="ManualStatus" AutomationProperties.LiveSetting="Polite" Text="No entry code has been issued."/>
-      <StackPanel x:Name="ManualSecret" Visibility="Collapsed">
-       <TextBox x:Name="ManualCode" IsReadOnly="True" FontFamily="Consolas" FontSize="23" AutomationProperties.Name="Temporary 8-digit entry code" Margin="0,5,0,2"/>
-       <TextBlock x:Name="ManualClock" AutomationProperties.Name="Entry code time and attempts remaining"/>
-       <TextBlock Text="Enter the code on the phone's address page. Keep it private. The digits you compare after pairing are a separate check."/>
-      </StackPanel>
+      <TextBlock x:Name="ManualStatus" AutomationProperties.LiveSetting="Polite" Text="No entry code has been issued." Style="{StaticResource SecondaryText}"/>
+      <TextBlock Text="Keep the invitation private. After connecting, compare and confirm the separate verification digits on both screens." Style="{StaticResource SecondaryText}" Margin="0,6,0,0"/>
+     </StackPanel>
+    </Grid>
+    <Expander Header="Full one-time invitation URL" Margin="0,4,0,0">
+     <StackPanel Margin="0,6">
+      <TextBlock Text="Keep this URL private; do not send it through a synced clipboard."/>
+      <TextBox x:Name="InviteAddress" IsReadOnly="True" TextWrapping="Wrap" AutomationProperties.Name="Full one-time invitation URL including its private secret"/>
      </StackPanel>
     </Expander>
    </StackPanel>

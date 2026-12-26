@@ -25,7 +25,7 @@ public sealed class TrustIdentity : IDisposable
     }
 
     private const string ServerAuth = "1.3.6.1.5.5.7.3.1";
-    private static string StorePath(LanEndpoint e,string? directory) {
+    internal static string StorePath(LanEndpoint e,string? directory) {
         if (e.AdapterId == Guid.Empty || e.ProfileId == Guid.Empty || !PrivateLan.IsPrivateV4(e.Address))
             throw new ArgumentException("Select a recognized, private IPv4 network.");
         var dir=directory??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Transferio","identities");
@@ -34,7 +34,19 @@ public sealed class TrustIdentity : IDisposable
 
     // Forget does not revoke a trusted root on the phone. Remove that root there separately.
     public static void Forget(LanEndpoint endpoint) => ForgetCore(endpoint,null);
-    internal static void ForgetCore(LanEndpoint e,string? dir) => File.Delete(StorePath(e,dir));
+    internal static void ForgetCore(LanEndpoint e,string? dir) {
+        PhoneEnrollment.ForgetCore(e,dir);
+        File.Delete(StorePath(e,dir));
+    }
+
+    // Examine an existing private identity without creating a directory, certificate or listener.
+    [SupportedOSPlatform("windows")]
+    public static TrustIdentity? OpenExisting(LanEndpoint endpoint) => OpenExistingCore(endpoint,null);
+    [SupportedOSPlatform("windows")]
+    internal static TrustIdentity? OpenExistingCore(LanEndpoint endpoint,string? directory) {
+        var path=StorePath(endpoint,directory);
+        return File.Exists(path) ? Load(path,endpoint.Address) : null;
+    }
 
     [SupportedOSPlatform("windows")]
     public static TrustIdentity OpenOrCreate(LanEndpoint endpoint) => OpenCore(endpoint,null);

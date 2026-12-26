@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Transferio.TrustChecks")]
+[assembly: InternalsVisibleTo("Transferio")]
 
 namespace Transferio.Trust;
 

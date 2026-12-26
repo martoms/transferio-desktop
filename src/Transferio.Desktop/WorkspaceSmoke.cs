@@ -38,4 +38,49 @@ internal static class WorkspaceSmoke
         }
         window.Hide();
     }
+
+    internal static System.Security.Cryptography.X509Certificates.X509Certificate2 LoopbackCertificate()
+    {
+        using var key = System.Security.Cryptography.RSA.Create(2048);
+        var request = new System.Security.Cryptography.X509Certificates.CertificateRequest(
+            "CN=Transferio synthetic loopback",key,System.Security.Cryptography.HashAlgorithmName.SHA256,
+            System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+        var names = new System.Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder();
+        names.AddIpAddress(System.Net.IPAddress.Loopback);
+        request.CertificateExtensions.Add(names.Build());
+        request.CertificateExtensions.Add(new System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension(
+            new System.Security.Cryptography.OidCollection { new System.Security.Cryptography.Oid("1.3.6.1.5.5.7.3.1") },false));
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-2),DateTimeOffset.UtcNow.AddMinutes(5));
+        return System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadPkcs12(
+            certificate.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Pkcs12),
+            ReadOnlySpan<char>.Empty,System.Security.Cryptography.X509Certificates.X509KeyStorageFlags.UserKeySet);
+    }
+
+    internal static async Task CheckRememberedLayout(BrowserPairingWindow window)
+    {
+        window.Show();
+        foreach (var width in new[] { 1040,410 })
+        {
+            window.Width = width;
+            window.Height = 720;
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            window.UpdateLayout();
+            if (!window.Start.IsVisible || window.Start.ActualHeight < 36 ||
+                window.RememberedPanel.ActualWidth < 220 || window.TrustPanel.Visibility != Visibility.Collapsed ||
+                window.NetworkPanel.Visibility != Visibility.Collapsed ||
+                window.Hero.Visibility != (width>800 ? Visibility.Visible : Visibility.Collapsed))
+                throw new InvalidOperationException("Remembered phone setup layout");
+            var directory = Environment.GetEnvironmentVariable("TRANSFERIO_SMOKE_IMAGES");
+            if (string.IsNullOrEmpty(directory)) continue;
+            var content = (FrameworkElement)window.Content;
+            var bitmap = new RenderTargetBitmap((int)Math.Ceiling(content.ActualWidth),(int)Math.Ceiling(content.ActualHeight),96,96,PixelFormats.Pbgra32);
+            bitmap.Render(content);
+            var image = new PngBitmapEncoder();
+            image.Frames.Add(BitmapFrame.Create(bitmap));
+            Directory.CreateDirectory(directory);
+            using var output=File.Create(Path.Combine(directory,width>800?"remembered.png":"remembered-compact.png"));
+            image.Save(output);
+        }
+        window.Hide();
+    }
 }

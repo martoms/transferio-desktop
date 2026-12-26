@@ -25,6 +25,7 @@ public partial class BrowserPairingWindow : Window
     private PairingServer? server;
     private LanEndpoint? selected => (Addresses.SelectedItem as Choice)?.Endpoint;
     private bool busy, closing, mayClose, desktopConfirmed;
+    private bool applyingNetworkScan, rememberedEnrollment, identityLoadFailed, showNetworkDetails;
     private string? shownPhase;
     private Uri? shownInvite;
 
@@ -65,12 +66,61 @@ public partial class BrowserPairingWindow : Window
         finally { busy = false; Render(); gate.Release(); }
     }
 
-    private void Selected_Changed(object sender, SelectionChangedEventArgs e)
+    private async void Selected_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (!IsInitialized || Fingerprint is null) return;
+        ClearIdentity();
+        Render();
+        if (applyingNetworkScan || busy || closing) return;
+        await Act(LoadSelectedIdentityAsync,"Could not read the saved phone setup. No listener was started.");
+    }
+
+    private void ClearIdentity()
+    {
         identity?.Dispose();
         identity = null;
+        rememberedEnrollment = identityLoadFailed = showNetworkDetails = false;
         ClearTrust();
+    }
+
+    private async Task LoadSelectedIdentityAsync()
+    {
+        var network = selected;
+        if (network is null) return;
+        try
+        {
+            var loaded = await Task.Run(() =>
+            {
+                var existing = TrustIdentity.OpenExisting(network);
+                return (Identity: existing, Remembered: existing is not null && PhoneEnrollment.IsRemembered(network,existing));
+            },lifetime.Token);
+            if (closing || selected != network)
+            {
+                loaded.Identity?.Dispose();
+                return;
+            }
+            if (loaded.Identity is not null) ApplyPreparedIdentity(loaded.Identity,loaded.Remembered);
+        }
+        catch (OperationCanceledException) when(lifetime.IsCancellationRequested) { }
+        catch (Exception)
+        {
+            identityLoadFailed = true;
+            Feedback.Text = "The saved certificate is expired or unreadable. Remove the old phone certificate, then forget the PC identity to set up a new one.";
+        }
+    }
+
+    internal void ApplyPreparedIdentity(TrustIdentity next,bool remembered)
+    {
+        if (!ReferenceEquals(identity,next)) identity?.Dispose();
+        identity = next;
+        rememberedEnrollment = remembered;
+        showNetworkDetails = false;
+        NetworkHint.Text = remembered ? "Private connection found. Previously verified setup available." : "Private connection found. Complete the one-time phone setup.";
+        identityLoadFailed = false;
+        Trusted.IsChecked = false;
+        RootLabelBox.Text = identity.RootLabel;
+        Fingerprint.Text = identity.RootFingerprint;
+        Validity.Text = $"For {selected?.Address}; expires {identity.ExpiresUtc.ToLocalTime():yyyy-MM-dd HH:mm zzz}. The root signing key is not retained.";
         Render();
     }
 
@@ -99,14 +149,21 @@ public partial class BrowserPairingWindow : Window
         NetworkHint.Text = "Checking available connections…";
         var scan = await PrivateLan.InspectAsync(lifetime.Token);
         ApplyNetworkScan(scan, previous);
+        await LoadSelectedIdentityAsync();
         if (settingsReadFailed) Feedback.Text = "Saved settings could not be read. Automatic acceptance is off.";
     }, "Windows network information is unavailable. No invitation was started.");
 
     internal void ApplyNetworkScan(LanDiscovery scan, LanEndpoint? previous = null)
     {
         var choices = scan.Endpoints.Select(x => new Choice(x)).ToList();
-        Addresses.ItemsSource = choices;
-        Addresses.SelectedItem = choices.Count == 1 ? choices[0] : choices.FirstOrDefault(c => c.Endpoint == previous);
+        applyingNetworkScan = true;
+        try
+        {
+            ClearIdentity();
+            Addresses.ItemsSource = choices;
+            Addresses.SelectedItem = choices.Count == 1 ? choices[0] : choices.FirstOrDefault(c => c.Endpoint == previous);
+        }
+        finally { applyingNetworkScan = false; }
         Addresses.Visibility = Visible(choices.Count != 0);
         NetworkHint.Text = scan.Guidance;
         settingsAvailable = choices.Count == 0;
@@ -140,14 +197,14 @@ public partial class BrowserPairingWindow : Window
     {
         if (Hero is null || PairCard is null) return;
         bool small = ActualWidth < 800;
-        bool sharing = server is not null || identity is not null;
+        bool sharing = server is not null || (identity is not null && !rememberedEnrollment);
         bool columns = !small && !sharing;
-        Hero.Visibility = Visible(!sharing);
+        Hero.Visibility = Visible(!sharing && (!small || !rememberedEnrollment));
         Art.Visibility = Visible(!small);
         HeroTitle.FontSize = small ? 31 : 44;
         LeadCol.Width = columns ? new GridLength(0.95, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
         CardCol.Width = columns ? new GridLength(1.05, GridUnitType.Star) : new GridLength(0);
-        Grid.SetRow(PairCard, columns || sharing ? 0 : 1);
+        Grid.SetRow(PairCard, columns || sharing || rememberedEnrollment ? 0 : 1);
         Grid.SetColumn(PairCard, columns ? 1 : 0);
         HelpButton.Content = ActualWidth < 540 ? "?" : "How it works";
         HistoryButton.Content = ActualWidth < 440 ? "↺" : "History";
@@ -163,14 +220,26 @@ public partial class BrowserPairingWindow : Window
             return;
         }
         var next = await Task.Run(() => TrustIdentity.OpenOrCreate(network), lifetime.Token);
-        identity?.Dispose();
-        identity = next;
+        ApplyPreparedIdentity(next,false);
+        Feedback.Text = "Certificate ready. Finish the one-time phone setup below. Nothing is listening.";
+    }, "Could not prepare this identity. If it is expired or damaged, first remove the old root on your phone, then forget the stored identity.");
+
+    private void ConnectionDetails_Click(object sender, RoutedEventArgs e)
+    {
+        if (busy || closing || server is not null || !rememberedEnrollment) return;
+        showNetworkDetails = !showNetworkDetails;
+        Render();
+    }
+
+    private async void ReviewPhoneSetup_Click(object sender, RoutedEventArgs e) => await Act(() =>
+    {
+        if (selected is not { } network || identity is null || server is not null) return Task.CompletedTask;
+        rememberedEnrollment = false;
         Trusted.IsChecked = false;
-        RootLabelBox.Text = identity.RootLabel;
-        Fingerprint.Text = identity.RootFingerprint;
-        Validity.Text = $"For {network.Address}; expires {identity.ExpiresUtc.ToLocalTime():yyyy-MM-dd HH:mm zzz}. The root signing key is not retained.";
-        Feedback.Text = "Identity ready. No network listener or device trust has been enabled.";
-    }, "Could not prepare this identity. If it is expired or damaged, first remove the old root on your phone, then use Forget stored identity and prepare a new one.");
+        PhoneEnrollment.Forget(network);
+        Feedback.Text = "Review or repeat phone setup. This did not change any phone certificate or Windows trust setting.";
+        return Task.CompletedTask;
+    }, "Could not clear the remembered setup. Verify the phone again; the previous acknowledgement may remain for next launch.");
 
     private async void Export_Click(object sender, RoutedEventArgs e) => await Act(() =>
     {
@@ -193,10 +262,8 @@ public partial class BrowserPairingWindow : Window
         if (network is null || server is not null) return Task.CompletedTask;
         if (MessageBox.Show(this, "Forget the saved PC identity for the selected adapter and address? This does NOT remove the trusted root on your phone. Remove the old phone root manually; a new identity needs verification again.", "Forget this identity?", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
             return Task.CompletedTask;
-        identity?.Dispose();
-        identity = null;
-        ClearTrust();
         TrustIdentity.Forget(network);
+        ClearIdentity();
         Feedback.Text = "The PC no longer retains this identity. Remove the old root certificate from your phone.";
         return Task.CompletedTask;
     }, "Could not forget the saved identity. No phone trust settings were changed.");
@@ -205,7 +272,7 @@ public partial class BrowserPairingWindow : Window
     {
         var network = selected;
         var currentIdentity = identity;
-        if (network is null || currentIdentity is null || server is not null || Trusted.IsChecked != true) return;
+        if (network is null || currentIdentity is null || server is not null || (!rememberedEnrollment && Trusted.IsChecked != true)) return;
         if (currentIdentity.ExpiresUtc <= DateTimeOffset.UtcNow)
         {
             Feedback.Text = "The certificate expired. Remove its root from your phone, then forget the stored identity and prepare a new one.";
@@ -216,21 +283,56 @@ public partial class BrowserPairingWindow : Window
             Feedback.Text = "Private-network status changed. Choose Check again before continuing.";
             return;
         }
-        server = await PairingServer.StartAsync(network.Address, currentIdentity.ServerCertificate,
+        if (rememberedEnrollment && !await Task.Run(() => PhoneEnrollment.IsRemembered(network,currentIdentity),lifetime.Token))
+        {
+            rememberedEnrollment = false;
+            Trusted.IsChecked = false;
+            Feedback.Text = "The remembered setup changed. Verify the current phone certificate again.";
+            return;
+        }
+        if (!rememberedEnrollment)
+        {
+            try
+            {
+                await Task.Run(() => PhoneEnrollment.Remember(network,currentIdentity),lifetime.Token);
+                rememberedEnrollment = true;
+            }
+            catch (InvalidOperationException)
+            {
+                rememberedEnrollment = false;
+                Trusted.IsChecked = false;
+                Feedback.Text = "The stored PC identity changed. Check again and verify its current fingerprint.";
+                return;
+            }
+            catch (OperationCanceledException) when(lifetime.IsCancellationRequested) { throw; }
+            catch (Exception)
+            {
+                Feedback.Text = "Phone trust was confirmed for this invitation, but it could not be remembered for next time.";
+            }
+        }
+        var running = await PairingServer.StartAsync(network.Address, currentIdentity.ServerCertificate,
                                               ct => currentIdentity.ExpiresUtc > DateTimeOffset.UtcNow
                            ? PrivateLan.IsStillPrivateAsync(network, ct)
                            : Task.FromResult(false),
                        lifetime.Token, allowedPeer: network.ContainsPeer);
+        PresentInvitation(running);
+    }, "Could not start secure pairing. Check the selected private adapter, certificate and pairing port. Transferio does not change your firewall.");
+
+    internal void PresentInvitation(PairingServer running)
+    {
+        server = running;
         desktopConfirmed = false;
         recordedText.Clear();
         observedTextEpochs.Clear();
         ResetManualControls();
+        IssueManualCode();
         ResetAutoHistory();
         ApplyAutoAccept();
         timer.Start();
-    }, "Could not start secure pairing. Check the selected private adapter, the certificate validity and whether another session already uses the pairing port. Transferio does not change your firewall.");
+        Render();
+    }
 
-    private async Task StopSession()
+    internal async Task StopSession()
     {
         timer.Stop();
         var running = server;
@@ -304,18 +406,24 @@ public partial class BrowserPairingWindow : Window
         Find.IsEnabled = live && idle;
         UseOnline.IsEnabled = live;
         NetworkSettings.IsEnabled = live && idle;
-        NetworkPanel.Visibility = Visible(idle);
-        Prepare.Visibility = Visible(network is not null && identity is null);
-        Forget.Visibility = Visible(network is not null && identity is not null);
+        NetworkPanel.Visibility = Visible(idle && (!rememberedEnrollment || showNetworkDetails));
+        Prepare.Visibility = Visible(network is not null && identity is null && !identityLoadFailed);
+        Forget.Visibility = Visible(network is not null && (identity is not null || identityLoadFailed));
         SessionActions.Visibility = Visible(!idle || Draft.Text.Length != 0);
         CardTitle.Text = phase == "Ready" ? "Share with your phone" : phase == "Verify" ? "Verify your connection" : "Pair your devices";
         UpdateWorkspaceLayout();
         Addresses.IsEnabled = live && idle;
-        Prepare.IsEnabled = live && idle && network is not null;
-        Forget.IsEnabled = live && idle && network is not null;
-        TrustPanel.Visibility = Visible(identity is not null && idle);
+        Prepare.IsEnabled = live && idle && network is not null && identity is null && !identityLoadFailed;
+        Forget.IsEnabled = live && idle && network is not null && (identity is not null || identityLoadFailed);
+        TrustPanel.Visibility = Visible(identity is not null && idle && !rememberedEnrollment);
+        RememberedPanel.Visibility = Visible(identity is not null && idle && rememberedEnrollment);
+        RememberedActions.Visibility = RememberedPanel.Visibility;
+        ConnectionDetails.Content = showNetworkDetails ? "Hide connection details" : "Connection details";
+        ConnectionDetails.IsEnabled = live && idle;
+        ReviewPhoneSetup.IsEnabled = live && idle;
+        Start.Visibility = Visible(identity is not null && idle);
         Trusted.IsEnabled = live && idle;
-        Start.IsEnabled = live && idle && identity is not null && identity.ExpiresUtc > DateTimeOffset.UtcNow && Trusted.IsChecked == true;
+        Start.IsEnabled = live && idle && identity is not null && identity.ExpiresUtc > DateTimeOffset.UtcNow && (rememberedEnrollment || Trusted.IsChecked == true);
         Export.IsEnabled = live && idle;
         Stop.IsEnabled = live && !idle;
         StartOver.IsEnabled = live && (!idle || Draft.Text.Length != 0);
