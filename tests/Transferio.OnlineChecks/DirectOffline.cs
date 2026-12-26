@@ -10,8 +10,9 @@ using Transferio.History;
 internal static partial class Program
 {
     private static string LabeledField(string name) =>
-        "[...document.querySelectorAll('textarea,input')].find(e=>(e.getAttribute('aria-label') ?? " +
-        "Array.from(e.labels??[]).map(l=>l.textContent.trim()).join(' '))===" + JsonSerializer.Serialize(name) + ")";
+        "[...document.querySelectorAll('textarea,input')].find(e=>e.getAttribute('aria-label')===" +
+        JsonSerializer.Serialize(name) + " || Array.from(e.labels??[]).some(l=>l.textContent.trim().startsWith(" +
+        JsonSerializer.Serialize(name) + ")))";
 
     private static async Task EnterAsync(CoreWebView2 web,string field,string text)
     {
@@ -126,6 +127,7 @@ internal static partial class Program
             string offerPng = Path.Combine(temporary,"desktop-offer.png");
             const string qr = "svg[aria-label=\"Offline exchange QR\"]";
             await WaitAsync(async () => await Eval<bool>(web,"Boolean(document.querySelector('" + qr.Replace("'","\\'") + "'))"));
+            await Task.Delay(200); // Allow the dense rendered QR to reach the native surface.
             using (var png = File.Create(offerPng))
                 await web.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,png);
             var offer = await DecodeQrAsync(offerPng);
@@ -152,13 +154,13 @@ internal static partial class Program
             const string digitsExpression = "document.querySelector('[aria-label=\"Verification digits\"]')?.textContent";
             await WaitAsync(async () => !string.IsNullOrWhiteSpace(await Eval<string>(web,digitsExpression)));
             Require(await Eval<string>(web,digitsExpression) == await guestDigits.InnerTextAsync());
-            Require(await Eval<bool>(web,"!document.querySelector('#choose-files')"));
+            Require(await Eval<bool>(web,"!document.querySelector('input[type=file]')"));
             Require(await guest.GetByRole(AriaRole.Button,new() {Name="Choose files"}).CountAsync() == 0);
             await ClickAsync(web,Button("Codes match"));
-            Require(await Eval<bool>(web,"!document.querySelector('#choose-files')"));
+            Require(await Eval<bool>(web,"!document.querySelector('input[type=file]')"));
             Require(await guest.GetByRole(AriaRole.Button,new() {Name="Choose files"}).CountAsync() == 0);
             await guest.GetByRole(AriaRole.Button,new() {Name="Codes match",Exact=true}).ClickAsync();
-            await WaitAsync(async()=>await Eval<bool>(web,"Boolean(document.querySelector('#choose-files'))"));
+            await WaitAsync(async()=>await Eval<bool>(web,"Boolean(document.querySelector('input[type=file]'))"));
             await guest.GetByRole(AriaRole.Button,new() {Name="Choose files"}).WaitForAsync();
             Pass("matching fingerprints; neither peer transfers before both explicit approvals");
 
