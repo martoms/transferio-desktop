@@ -16,9 +16,9 @@ internal static class Program
             Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
             Environment.GetEnvironmentVariable("TRANSFERIO_ONLINE_CI") != "1")
             return 2;
-        var app = new TestApp { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        var app = new App(integrationHarness: true) { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.InitializeComponent(); // Load the actual desktop app resources.
-        app.BeginChecks += async (_, _) =>
+        app.Startup += async (_, _) =>
         {
             try { await CheckAsync(); app.Shutdown(0); }
             catch (Exception ex)
@@ -29,13 +29,6 @@ internal static class Program
             }
         };
         return app.Run();
-    }
-
-    private sealed class TestApp : App
-    {
-        // App.OnStartup normally opens a production session. Raise Startup once without that path.
-        internal event EventHandler? BeginChecks;
-        protected override void OnStartup(StartupEventArgs e) => BeginChecks?.Invoke(this,EventArgs.Empty);
     }
 
     private static string stage = "setup";

@@ -6,9 +6,15 @@ namespace Transferio.Desktop;
 
 public partial class App : Application
 {
+    private readonly bool integrationHarness;
+    public App() { }
+    // Internal constructor for the non-shipping Windows integration runner.
+    internal App(bool integrationHarness) { this.integrationHarness = integrationHarness; }
+
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (integrationHarness) return;
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         if (e.Args.Length == 0 || e.Args is ["--offline"] || e.Args is ["--online"])
         {
