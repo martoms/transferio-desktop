@@ -1,7 +1,7 @@
 <Window x:Class="Transferio.Desktop.ShellWindow"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-  Title="Transferio · Local preview" Background="{DynamicResource CanvasBrush}" Foreground="{DynamicResource Ink}" Width="600" Height="460" MinWidth="360" MinHeight="320"
+  Icon="Assets/Transferio.ico" Title="Transferio · Local preview" Background="{DynamicResource CanvasBrush}" Foreground="{DynamicResource Ink}" Width="600" Height="460" MinWidth="360" MinHeight="320"
   WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="15"
 >
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

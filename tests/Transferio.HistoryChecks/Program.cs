@@ -19,6 +19,11 @@ try
     var prefs = new SettingsStore(data);
     Check(h.Load().Count == 0 && !Directory.Exists(data), "missing history never creates files by reading");
     Check(prefs.Load() == new TransferSettings(ThemeMode.System,false,null), "manual acceptance and system theme defaults");
+    Check(!prefs.Load().PreferOffline, "first launch offers online pairing");
+    prefs.Save(prefs.Load() with { PreferOffline = true });
+    Check(new SettingsStore(data).Load().PreferOffline, "explicit offline mode survives relaunch");
+    prefs.Save(new TransferSettings());
+
     var payload="Text from a test\nsecond line\t🙂";
     var t = h.AddText(TransferDirection.Received,payload);
     var source = Path.Combine(temp.FullName,"original.txt");
