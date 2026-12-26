@@ -55,7 +55,6 @@
    <StackPanel x:Name="RememberedPanel" Visibility="Collapsed" Margin="0,3,0,8">
     <TextBlock Text="This PC's phone setup is remembered" FontWeight="SemiBold" FontSize="17"/>
     <TextBlock Text="Show a fresh pairing code and QR. On a new phone or after removing the trusted certificate, review phone setup first." Style="{StaticResource SecondaryText}" Margin="0,4,0,7"/>
-    <Button x:Name="ReviewPhoneSetup" Content="Review phone setup" HorizontalAlignment="Left" Click="ReviewPhoneSetup_Click"/>
    </StackPanel>
    <StackPanel x:Name="TrustPanel" Visibility="Collapsed">
     <TextBlock Text="One-time phone setup" Style="{StaticResource Step}"/>
@@ -79,6 +78,10 @@
     <CheckBox x:Name="Trusted" Margin="0,8" Checked="Trust_Changed" Unchecked="Trust_Changed"><TextBlock Text="I verified the fingerprint and installed this PC's matching certificate on my phone. Remember this exact setup for next time."/></CheckBox>
    </StackPanel>
    <Button Style="{StaticResource Primary}" x:Name="Start" Visibility="Collapsed" IsEnabled="False" Content="Show pairing code &amp; QR" Click="Start_Click" HorizontalAlignment="Left" Margin="0,6,0,8"/>
+   <WrapPanel x:Name="RememberedActions" Visibility="Collapsed" Margin="0,0,0,7">
+    <Button x:Name="ReviewPhoneSetup" Content="Review phone setup" Click="ReviewPhoneSetup_Click"/>
+    <Button x:Name="ConnectionDetails" Content="Connection details" Click="ConnectionDetails_Click"/>
+   </WrapPanel>
    <StackPanel x:Name="InvitePanel" Visibility="Collapsed">
     <TextBlock Style="{StaticResource Step}" Text="Pair with your phone"/>
     <TextBlock Text="Use the same private LAN. Scan the QR or open the exact HTTPS address and enter the code. If your browser shows a certificate warning, disconnect and review phone setup." Style="{StaticResource SecondaryText}"/>

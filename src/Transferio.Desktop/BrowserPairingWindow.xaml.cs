@@ -25,7 +25,7 @@ public partial class BrowserPairingWindow : Window
     private PairingServer? server;
     private LanEndpoint? selected => (Addresses.SelectedItem as Choice)?.Endpoint;
     private bool busy, closing, mayClose, desktopConfirmed;
-    private bool applyingNetworkScan, rememberedEnrollment, identityLoadFailed;
+    private bool applyingNetworkScan, rememberedEnrollment, identityLoadFailed, showNetworkDetails;
     private string? shownPhase;
     private Uri? shownInvite;
 
@@ -79,7 +79,7 @@ public partial class BrowserPairingWindow : Window
     {
         identity?.Dispose();
         identity = null;
-        rememberedEnrollment = identityLoadFailed = false;
+        rememberedEnrollment = identityLoadFailed = showNetworkDetails = false;
         ClearTrust();
     }
 
@@ -114,6 +114,7 @@ public partial class BrowserPairingWindow : Window
         if (!ReferenceEquals(identity,next)) identity?.Dispose();
         identity = next;
         rememberedEnrollment = remembered;
+        showNetworkDetails = false;
         NetworkHint.Text = remembered ? "Private connection found. Previously verified setup available." : "Private connection found. Complete the one-time phone setup.";
         identityLoadFailed = false;
         Trusted.IsChecked = false;
@@ -198,12 +199,12 @@ public partial class BrowserPairingWindow : Window
         bool small = ActualWidth < 800;
         bool sharing = server is not null || (identity is not null && !rememberedEnrollment);
         bool columns = !small && !sharing;
-        Hero.Visibility = Visible(!sharing);
+        Hero.Visibility = Visible(!sharing && (!small || !rememberedEnrollment));
         Art.Visibility = Visible(!small);
         HeroTitle.FontSize = small ? 31 : 44;
         LeadCol.Width = columns ? new GridLength(0.95, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
         CardCol.Width = columns ? new GridLength(1.05, GridUnitType.Star) : new GridLength(0);
-        Grid.SetRow(PairCard, columns || sharing ? 0 : 1);
+        Grid.SetRow(PairCard, columns || sharing || rememberedEnrollment ? 0 : 1);
         Grid.SetColumn(PairCard, columns ? 1 : 0);
         HelpButton.Content = ActualWidth < 540 ? "?" : "How it works";
         HistoryButton.Content = ActualWidth < 440 ? "↺" : "History";
@@ -222,6 +223,13 @@ public partial class BrowserPairingWindow : Window
         ApplyPreparedIdentity(next,false);
         Feedback.Text = "Certificate ready. Finish the one-time phone setup below. Nothing is listening.";
     }, "Could not prepare this identity. If it is expired or damaged, first remove the old root on your phone, then forget the stored identity.");
+
+    private void ConnectionDetails_Click(object sender, RoutedEventArgs e)
+    {
+        if (busy || closing || server is not null || !rememberedEnrollment) return;
+        showNetworkDetails = !showNetworkDetails;
+        Render();
+    }
 
     private async void ReviewPhoneSetup_Click(object sender, RoutedEventArgs e) => await Act(() =>
     {
@@ -398,7 +406,7 @@ public partial class BrowserPairingWindow : Window
         Find.IsEnabled = live && idle;
         UseOnline.IsEnabled = live;
         NetworkSettings.IsEnabled = live && idle;
-        NetworkPanel.Visibility = Visible(idle);
+        NetworkPanel.Visibility = Visible(idle && (!rememberedEnrollment || showNetworkDetails));
         Prepare.Visibility = Visible(network is not null && identity is null && !identityLoadFailed);
         Forget.Visibility = Visible(network is not null && (identity is not null || identityLoadFailed));
         SessionActions.Visibility = Visible(!idle || Draft.Text.Length != 0);
@@ -409,6 +417,9 @@ public partial class BrowserPairingWindow : Window
         Forget.IsEnabled = live && idle && network is not null && (identity is not null || identityLoadFailed);
         TrustPanel.Visibility = Visible(identity is not null && idle && !rememberedEnrollment);
         RememberedPanel.Visibility = Visible(identity is not null && idle && rememberedEnrollment);
+        RememberedActions.Visibility = RememberedPanel.Visibility;
+        ConnectionDetails.Content = showNetworkDetails ? "Hide connection details" : "Connection details";
+        ConnectionDetails.IsEnabled = live && idle;
         ReviewPhoneSetup.IsEnabled = live && idle;
         Start.Visibility = Visible(identity is not null && idle);
         Trusted.IsEnabled = live && idle;

@@ -66,7 +66,9 @@ internal static class WorkspaceSmoke
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             window.UpdateLayout();
             if (!window.Start.IsVisible || window.Start.ActualHeight < 36 ||
-                window.RememberedPanel.ActualWidth < 220 || window.TrustPanel.Visibility != Visibility.Collapsed)
+                window.RememberedPanel.ActualWidth < 220 || window.TrustPanel.Visibility != Visibility.Collapsed ||
+                window.NetworkPanel.Visibility != Visibility.Collapsed ||
+                window.Hero.Visibility != (width>800 ? Visibility.Visible : Visibility.Collapsed))
                 throw new InvalidOperationException("Remembered phone setup layout");
             var directory = Environment.GetEnvironmentVariable("TRANSFERIO_SMOKE_IMAGES");
             if (string.IsNullOrEmpty(directory)) continue;
