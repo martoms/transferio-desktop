@@ -49,6 +49,8 @@ public partial class BrowserPairingWindow
         GenerateManualCode.IsEnabled = controlsEnabled && !manualRequested && !codeShown &&
             status.AttemptsRemaining > 0 && inviteEnd > DateTimeOffset.UtcNow;
         DisableManualCode.IsEnabled = controlsEnabled && codeShown;
+        GenerateManualCode.Visibility = Visible(!manualRequested && !codeShown);
+        DisableManualCode.Visibility = Visible(codeShown);
         ManualSecret.Visibility = Visible(codeShown);
         Put(ManualCode, codeShown ? status.Code! : "");
         var manualClock = codeShown ? $"Expires in {Countdown(status.ExpiresAt)} · {status.AttemptsRemaining} attempts left" : "";
@@ -69,13 +71,19 @@ public partial class BrowserPairingWindow
 
     private void GenerateManualCode_Click(object sender, RoutedEventArgs e)
     {
-        if (!GenerateManualCode.IsEnabled || server is null || manualRequested) return;
+        if (!GenerateManualCode.IsEnabled) return;
+        IssueManualCode();
+        Render();
+    }
+
+    private void IssueManualCode()
+    {
+        if (server is null || manualRequested) return;
         manualRequested = true;
         var status = server.EnableManualInvite();
         manualExpiry = status.ExpiresAt;
         if (!status.Enabled)
             Feedback.Text = "There is not enough time to issue a code. Use the QR invitation or start a new one.";
-        Render();
     }
 
     private void DisableManualCode_Click(object sender, RoutedEventArgs e)

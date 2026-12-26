@@ -45,9 +45,26 @@ try {
     Check(!chain.Build(outsider.ServerCertificate),"unrelated per-device issuer rejected");
     if(OperatingSystem.IsWindows()) {
         var store=Path.Combine(dir.FullName,"appstore");
+        Check(TrustIdentity.OpenExistingCore(endpoint,store) is null && !Directory.Exists(store),"looking for existing setup creates no identity");
         using var first=TrustIdentity.OpenCore(endpoint,store);
         using var second=TrustIdentity.OpenCore(endpoint,store);
         Check(first.RootFingerprint==second.RootFingerprint && first.ServerCertificate.RawData.AsSpan().SequenceEqual(second.ServerCertificate.RawData),"protected identity reused on same profile and IP");
+        Check(!PhoneEnrollment.IsRememberedCore(endpoint,first,store),"valid certificate alone does not acknowledge phone setup");
+        PhoneEnrollment.RememberCore(endpoint,first,store);
+        using var reopened = TrustIdentity.OpenExistingCore(endpoint,store);
+        Check(reopened is not null && PhoneEnrollment.IsRememberedCore(endpoint,reopened,store),"explicit prior phone acknowledgement is remembered for the exact stored certificate");
+        Check(!PhoneEnrollment.IsRememberedCore(endpoint,outsider,store),"different root never inherits remembered setup");
+        string marker=Path.ChangeExtension(TrustIdentity.StorePath(endpoint,store),".enrollment");
+        var movedProfile=endpoint with { ProfileId=Guid.NewGuid() };
+        using var moved=TrustIdentity.OpenCore(movedProfile,store);
+        File.Copy(marker,Path.ChangeExtension(TrustIdentity.StorePath(movedProfile,store),".enrollment"));
+        Check(!PhoneEnrollment.IsRememberedCore(movedProfile,moved,store),"copied marker does not acknowledge a different network profile");
+        TrustIdentity.ForgetCore(movedProfile,store);
+        PhoneEnrollment.ForgetCore(endpoint,store);
+        Check(!PhoneEnrollment.IsRememberedCore(endpoint,first,store) && File.Exists(TrustIdentity.StorePath(endpoint,store)),"reviewing setup clears only the acknowledgement, not the existing identity");
+        File.WriteAllBytes(marker,new byte[] { 1,2,3,4 });
+        Check(!PhoneEnrollment.IsRememberedCore(endpoint,first,store),"unreadable marker fails closed");
+        PhoneEnrollment.RememberCore(endpoint,first,store);
         // Real Windows Schannel round-trip using a fixture .cer and a numeric SAN, not a permissive callback.
         var caPath=Path.Combine(dir.FullName,"fixture-trust.cer"); first.ExportPublicRoot(caPath);
         using var clientRoot=X509CertificateLoader.LoadCertificateFromFile(caPath);
@@ -75,8 +92,9 @@ try {
         using var changed=TrustIdentity.OpenCore(other,store);
         Check(changed.RootFingerprint!=first.RootFingerprint,"different LAN profile does not reuse identity");
         TrustIdentity.ForgetCore(endpoint,store);
+        Check(!File.Exists(marker),"forget identity removes remembered setup");
         using var replacement=TrustIdentity.OpenCore(endpoint,store);
-        Check(replacement.RootFingerprint!=first.RootFingerprint,"explicit reset requires newly verified phone trust");
+        Check(replacement.RootFingerprint!=first.RootFingerprint && !PhoneEnrollment.IsRememberedCore(endpoint,replacement,store),"explicit reset requires newly verified phone trust");
     }
 } finally {
     // The temporary directory belongs only to this test process.

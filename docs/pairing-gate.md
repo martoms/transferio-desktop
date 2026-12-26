@@ -2,7 +2,7 @@
 
 ## Status and design decision
 
-Transferio is browser-first. A phone does not need a Transferio app or a prior visit to a public site. It does require a one-time, manually verified certificate setup **for this PC's current LAN identity**. Setup and subsequent transfers are intended to work with WAN and mobile data off. A dedicated Android app may be considered after the Windows app is stable; it will not replace the browser path.
+Transferio is browser-first. A phone does not need a Transferio app or a prior visit to a public site. It does require a one-time, manually verified certificate setup **for this PC's current LAN identity**. Setup and subsequent transfers are intended to work with WAN and mobile data off. After the user confirms the exact verified phone setup and explicitly starts an invitation, the PC remembers that acknowledgement using current-user protected storage tied to the exact root, leaf, adapter, profile and IP. Returning users can start by selecting Show pairing code & QR; no listener starts just because a network was discovered. New phones must still trust that certificate, and reviewing phone setup clears only the acknowledgement. A dedicated Android app may be considered after the Windows app is stable; it will not replace the browser path.
 
 A QR or manual invite locates the PC; it cannot establish browser trust by itself. The phone uses normal HTTPS validation. Transferio never asks users to proceed through a browser certificate error, install a root automatically, change firewall settings, disable Stolen Device Protection, or enroll in device management.
 

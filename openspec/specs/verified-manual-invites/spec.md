@@ -5,7 +5,7 @@ Offer keyboard-only access to the same offline pairing without replacing normal 
 
 ## Requirements
 ### Requirement: Optional one-use code
-A PC owner SHALL explicitly enable manual entry for an active invitation. A phone SHALL open the exact trusted HTTPS address and enter a separate random eight-digit entry code. This code SHALL never carry an IP address, replace the previously verified certificate, bypass normal TLS checks, or become the later peer verification code.
+A PC owner SHALL explicitly enable manual entry for an active invitation, including when the owner selects the action that explicitly starts and shows both the QR and pairing code. A phone SHALL open the exact trusted HTTPS address and enter a separate random eight-digit entry code. This code SHALL never carry an IP address, replace the previously verified certificate, bypass normal TLS checks, or become the later peer verification code.
 
 #### Scenario: Manual entry succeeds after an incorrect attempt
 - **WHEN** a trusted fresh browser opens the bare address, submits an incorrect code and then the enabled correct code within the remaining attempt budget

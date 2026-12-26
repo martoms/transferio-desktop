@@ -5,7 +5,7 @@ public enum LanIssue { PublicNetwork, ManagedNetwork, ProfileUnavailable, NoPriv
 public sealed record LanDiscovery(IReadOnlyList<LanEndpoint> Endpoints, IReadOnlyList<LanIssue> Issues)
 {
     public string Guidance => Endpoints.Count > 1 ? "Choose the connection shared by your PC and phone." :
-        Endpoints.Count == 1 ? "Private connection found. Prepare this PC’s certificate to continue." :
+        Endpoints.Count == 1 ? "Private connection found. Set up your phone once, or show a pairing code for a phone already set up." :
         Issues.Contains(LanIssue.PublicNetwork) ? "Windows marks your network as Public. On a trusted home network only, open its Windows properties and select Private, then check again. On shared or guest Wi-Fi, leave it Public and switch networks." :
         Issues.Contains(LanIssue.ManagedNetwork) ? "This connection is managed by your organization. Use a trusted private network or ask your administrator. Do not change company policy." :
         Issues.Contains(LanIssue.ProfileUnavailable) ? "Windows could not confirm a private network profile. Check the active network in Settings, then check again. Nothing is listening." :
