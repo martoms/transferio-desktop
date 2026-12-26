@@ -87,15 +87,26 @@ internal static class Program
             await WaitAsync(async () => await Eval<bool>(web,qr));
             Pass("actual WPF WebView2 renders the current web invitation QR without a desktop trust or LAN gate");
 
-            // Exercise the same invitation generated for the QR through its real Copy invite link control.
-            stage = "read synthetic invite";
-            await web.ExecuteScriptAsync("""
-                Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>{document.body.dataset.ciInvite=value}}});
-                [...document.querySelectorAll('button')].find(b=>b.textContent.includes('Copy invite link')).click();
-                """);
-            await WaitAsync(async () => !string.IsNullOrEmpty(await Eval<string>(web,"document.body.dataset.ciInvite ?? null")));
-            var invite = await Eval<string>(web,"document.body.dataset.ciInvite");
+            // Decode the actual WebView2-rendered QR exactly as a phone camera would, using the
+            // pinned web test dependencies. The short-lived link and screenshot never reach logs/artifacts.
+            stage = "decode actual synthetic QR";
+            var screenshot = Path.Combine(temporary.FullName,"synthetic-qr.png");
+            using (var png = File.Create(screenshot))
+                await web.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,png);
+            var psi = new System.Diagnostics.ProcessStartInfo("node")
+            {
+                RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            psi.ArgumentList.Add("tests/Transferio.OnlineChecks/decode-qr.cjs");
+            psi.ArgumentList.Add(screenshot);
+            using var decoder = System.Diagnostics.Process.Start(psi) ?? throw new InvalidOperationException("Missing QR decoder");
+            var invite = await decoder.StandardOutput.ReadToEndAsync();
+            await decoder.WaitForExitAsync();
+            Require(decoder.ExitCode == 0 && !string.IsNullOrWhiteSpace(invite));
             Require(invite is not null && OnlineWindow.SameOrigin(origin,invite) && invite.Contains("#join="));
+            Pass("synthetic QR decodes to real first-party invite link");
+            stage = "scan and verify with phone-size Edge";
             await guest.GotoAsync(origin.AbsoluteUri);
             // Pass the short-lived synthetic invitation directly to the phone's address bar.
             await guest.EvaluateAsync("(url)=>location.replace(url)",invite);
