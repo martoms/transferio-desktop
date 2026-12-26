@@ -10,6 +10,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="Assets/*.png" />
     <ProjectReference Include="../Transferio.Preview/Transferio.Preview.csproj" />
     <ProjectReference Include="../Transferio.Pairing/Transferio.Pairing.csproj" />
     <ProjectReference Include="../Transferio.Trust/Transferio.Trust.csproj" />

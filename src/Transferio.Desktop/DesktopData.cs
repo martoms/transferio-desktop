@@ -52,17 +52,20 @@ internal static class DesktopData
         ApplyTheme();
     }
 
-    private static void ApplyTheme()
+    internal static void ApplyTheme()
     {
         // WPF's native Fluent theme accounts for OS system mode and accessibility overrides.
 #pragma warning disable WPF0001
         if (Application.Current is { } app)
+        {
+            BrandPalette.Apply(app, Settings.Theme);
             app.ThemeMode = Settings.Theme switch
             {
                 ShareTheme.Light => System.Windows.ThemeMode.Light,
                 ShareTheme.Dark => System.Windows.ThemeMode.Dark,
                 _ => System.Windows.ThemeMode.System
             };
+        }
 #pragma warning restore WPF0001
     }
 

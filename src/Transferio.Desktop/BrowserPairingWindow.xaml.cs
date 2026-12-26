@@ -87,17 +87,61 @@ public partial class BrowserPairingWindow : Window
         if (IsInitialized && PhaseLabel is not null) Render();
     }
 
-    private async void Find_Click(object sender, RoutedEventArgs e) => await Act(async () =>
+    private bool settingsAvailable, settingsReadFailed;
+    internal void ReportSettingsUnavailable() => settingsReadFailed = true;
+
+    private async void Find_Click(object sender, RoutedEventArgs e) => await RefreshNetworksAsync();
+    internal Task RefreshNetworksAsync() => Act(async () =>
     {
         if (server is not null) return;
+        var previous = selected;
         Addresses.ItemsSource = null;
-        var items = await PrivateLan.DiscoverAsync(lifetime.Token);
-        Addresses.ItemsSource = items.Select(x => new Choice(x)).ToList();
-        Addresses.SelectedIndex = -1;
-        Feedback.Text = items.Count == 0
-            ? "No eligible private Wi-Fi or Ethernet interface was found. Check your connection; Transferio does not change network profiles."
-            : "Choose the private adapter that connects this PC and your phone.";
-    }, "Private network information is unavailable. No invitation was started.");
+        NetworkHint.Text = "Checking available connections…";
+        var scan = await PrivateLan.InspectAsync(lifetime.Token);
+        ApplyNetworkScan(scan, previous);
+        if (settingsReadFailed) Feedback.Text = "Saved settings could not be read. Automatic acceptance is off.";
+    }, "Windows network information is unavailable. No invitation was started.");
+
+    internal void ApplyNetworkScan(LanDiscovery scan, LanEndpoint? previous = null)
+    {
+        var choices = scan.Endpoints.Select(x => new Choice(x)).ToList();
+        Addresses.ItemsSource = choices;
+        Addresses.SelectedItem = choices.Count == 1 ? choices[0] : choices.FirstOrDefault(c => c.Endpoint == previous);
+        Addresses.Visibility = Visible(choices.Count != 0);
+        NetworkHint.Text = scan.Guidance;
+        settingsAvailable = choices.Count == 0;
+        NetworkSettings.Visibility = Visible(settingsAvailable);
+        Render();
+    }
+
+    private void NetworkSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if (!settingsAvailable || server is not null) return;
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:network-status") { UseShellExecute = true }); }
+        catch (Exception) { Feedback.Text = "Open Windows Settings → Network & internet, then choose the active network’s properties."; }
+    }
+
+    private void Help_Click(object sender, RoutedEventArgs e) =>
+        MessageBox.Show(this, "1. Connect this PC and your phone to the same trusted private network.\n\n2. Prepare this PC’s certificate and verify its fingerprint on your phone before trusting it. Do not continue through a certificate warning.\n\n3. Start an invitation, scan the QR code or enter a short-lived code, and confirm the digits on both screens.\n\nIf the invitation won’t open, avoid isolated guest Wi-Fi and check that your private-network firewall allows Transferio. Do not disable the firewall.", "How Transferio works", MessageBoxButton.OK, MessageBoxImage.Information);
+    private void Preview_Click(object sender, RoutedEventArgs e) { if (!closing) new ShellWindow { Owner = this }.ShowDialog(); }
+
+    private void Workspace_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateWorkspaceLayout();
+    private void UpdateWorkspaceLayout()
+    {
+        if (Hero is null || PairCard is null) return;
+        bool small = ActualWidth < 800;
+        bool sharing = server is not null || identity is not null;
+        bool columns = !small && !sharing;
+        Hero.Visibility = Visible(!sharing);
+        Art.Visibility = Visible(!small);
+        HeroTitle.FontSize = small ? 31 : 44;
+        LeadCol.Width = columns ? new GridLength(0.95, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
+        CardCol.Width = columns ? new GridLength(1.05, GridUnitType.Star) : new GridLength(0);
+        Grid.SetRow(PairCard, columns || sharing ? 0 : 1);
+        Grid.SetColumn(PairCard, columns ? 1 : 0);
+        HelpButton.Content = ActualWidth < 540 ? "?" : "How it works";
+        HistoryButton.Content = ActualWidth < 440 ? "↺" : "History";
+    }
 
     private async void Prepare_Click(object sender, RoutedEventArgs e) => await Act(async () =>
     {
@@ -105,7 +149,7 @@ public partial class BrowserPairingWindow : Window
         if (network is null || server is not null) return;
         if (!await PrivateLan.IsStillPrivateAsync(network, lifetime.Token))
         {
-            Feedback.Text = "This network is no longer eligible. Choose Find private networks again.";
+            Feedback.Text = "This network is no longer eligible. Choose Check again.";
             return;
         }
         var next = await Task.Run(() => TrustIdentity.OpenOrCreate(network), lifetime.Token);
@@ -159,7 +203,7 @@ public partial class BrowserPairingWindow : Window
         }
         if (!await PrivateLan.IsStillPrivateAsync(network, lifetime.Token))
         {
-            Feedback.Text = "Private-network status changed. Refresh networks before continuing.";
+            Feedback.Text = "Private-network status changed. Choose Check again before continuing.";
             return;
         }
         server = await PairingServer.StartAsync(network.Address, currentIdentity.ServerCertificate,
@@ -248,10 +292,17 @@ public partial class BrowserPairingWindow : Window
         bool live = !closing && !busy;
         var network = selected;
         Find.IsEnabled = live && idle;
+        NetworkSettings.IsEnabled = live && idle;
+        NetworkPanel.Visibility = Visible(idle);
+        Prepare.Visibility = Visible(network is not null && identity is null);
+        Forget.Visibility = Visible(network is not null && identity is not null);
+        SessionActions.Visibility = Visible(!idle || Draft.Text.Length != 0);
+        CardTitle.Text = phase == "Ready" ? "Share with your phone" : phase == "Verify" ? "Verify your connection" : "Pair your devices";
+        UpdateWorkspaceLayout();
         Addresses.IsEnabled = live && idle;
         Prepare.IsEnabled = live && idle && network is not null;
         Forget.IsEnabled = live && idle && network is not null;
-        TrustPanel.Visibility = Visible(identity is not null);
+        TrustPanel.Visibility = Visible(identity is not null && idle);
         Trusted.IsEnabled = live && idle;
         Start.IsEnabled = live && idle && identity is not null && identity.ExpiresUtc > DateTimeOffset.UtcNow && Trusted.IsChecked == true;
         Export.IsEnabled = live && idle;
@@ -289,7 +340,7 @@ public partial class BrowserPairingWindow : Window
             "Ready" => "Both devices verified. You can send text or share files.",
             "Expired" => "The invitation expired. Disconnect and start a new invitation.",
             "Stopped" => "The listener stopped or the network changed. Disconnect and check the private adapter.",
-            "Idle" => "Pairing stopped. No phone connection is open.",
+            "Idle" => "Connect both devices to the same private Wi-Fi or Ethernet network.",
             _ => "Connection not ready. Disconnect before trying again."
         };
     }

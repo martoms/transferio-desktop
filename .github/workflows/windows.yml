@@ -69,6 +69,7 @@ jobs:
             $_.Extension -in '.pfx','.cer','.pem','.key'
           }
           if ($blocked) { throw 'Unexpected test, secret, history or graph content in publish output.' }
+          $env:TRANSFERIO_SMOKE_IMAGES = Join-Path $env:RUNNER_TEMP 'workspace-preview'
           $p = Start-Process -FilePath $exe -ArgumentList '--self-test' -PassThru -WorkingDirectory $out
           if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'Packaged app self-test timed out.' }
           if ($p.ExitCode -ne 0) { throw ('Packaged app self-test failed: ' + $p.ExitCode) }
@@ -108,6 +109,13 @@ jobs:
             Write-Host ('App ZIP SHA-256: ' + $hash)
             ('Commit: ' + $env:GITHUB_SHA + '. Windows x64 ZIP SHA-256: ' + $hash) >> $env:GITHUB_STEP_SUMMARY
           }
+      - name: Upload synthetic workspace screenshots
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Transferio-workspace-preview
+          path: ${{ runner.temp }}/workspace-preview/*.png
+          if-no-files-found: error
+          retention-days: 3
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: github.event_name == 'workflow_dispatch' && steps.source.outputs.available == 'true'
         with:

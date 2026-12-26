@@ -1,28 +1,50 @@
 <Window x:Class="Transferio.Desktop.BrowserPairingWindow"
- xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="Transferio • Pair a phone" Width="720" Height="720" MinWidth="400" MinHeight="350"
- FontFamily="Segoe UI" FontSize="15" WindowStartupLocation="CenterOwner"
->
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Transferio" Width="1040" Height="735" MinWidth="365" MinHeight="340" FontFamily="Segoe UI" FontSize="15"
+ WindowStartupLocation="CenterScreen" Background="{DynamicResource CanvasBrush}" Foreground="{DynamicResource Ink}"
+ SizeChanged="Workspace_SizeChanged">
  <Window.Resources>
-  <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
-  <Style TargetType="Button"><Setter Property="Padding" Value="12,6"/><Setter Property="MinHeight" Value="35"/><Setter Property="Margin" Value="0,0,8,6"/></Style>
-  <Style TargetType="TextBox"><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Padding" Value="5"/></Style>
-  <Style x:Key="Step" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="FontSize" Value="19"/><Setter Property="Margin" Value="0,19,0,6"/></Style>
+  <Style TargetType="TextBox"><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Padding" Value="8"/></Style>
+  <Style x:Key="Step" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="FontSize" Value="21"/><Setter Property="Margin" Value="0,12,0,8"/></Style>
  </Window.Resources>
- <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-  <StackPanel Margin="24" MaxWidth="670">
-   <TextBlock Text="TRANSFERIO  /  PRIVATE LAN" FontWeight="Bold" FontSize="12"/>
-   <TextBlock Text="Pair a phone" FontSize="31" FontWeight="SemiBold" Margin="0,4"/>
-   <TextBlock Text="Use a phone browser on the same private Wi-Fi. No internet, account or phone app is needed. You can send text and files after both screens confirm."/>
-   <TextBlock Text="1. Choose this PC's network" Style="{StaticResource Step}"/>
-   <Button x:Name="Find" Content="_Find private networks" Click="Find_Click" HorizontalAlignment="Left"/>
-   <ComboBox x:Name="Addresses" Margin="0,2,0,6" MinHeight="32" AutomationProperties.Name="Choose a private adapter and IPv4 address" SelectionChanged="Selected_Changed"/>
-   <WrapPanel><Button x:Name="Prepare" Content="_Prepare certificate" Click="Prepare_Click" IsEnabled="False"/>
-    <Button x:Name="Forget" Content="Forget stored _identity…" Click="Forget_Click" IsEnabled="False"/></WrapPanel>
-   <TextBlock Text="A certificate is created or reused only when you choose Prepare. Its server key stays on this PC. No certificate is installed and no firewall settings are changed."/>
+ <DockPanel>
+  <Border DockPanel.Dock="Top" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Rule}" BorderThickness="0,0,0,1" Padding="16,10">
+   <DockPanel LastChildFill="False">
+    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" DockPanel.Dock="Left">
+     <Border Background="{DynamicResource Accent}" Width="34" Height="34" CornerRadius="10" Margin="0,0,8,0"><Viewbox Margin="5"><Path Data="M2,6 H21 L16,1 M22,16 H3 L8,21" Stroke="{DynamicResource OnAccent}" StrokeThickness="3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Viewbox></Border>
+     <TextBlock Text="Transferio" FontSize="22" FontWeight="Bold" VerticalAlignment="Center"/>
+    </StackPanel>
+    <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center" HorizontalAlignment="Right">
+     <Button x:Name="HelpButton" Content="How it works" Click="Help_Click" ToolTip="How it works" AutomationProperties.Name="How it works"/>
+     <Button x:Name="HistoryButton" Content="History" Click="History_Click" ToolTip="Transfer history" AutomationProperties.Name="Transfer history"/>
+     <ComboBox x:Name="ThemePicker" MinHeight="36" VerticalContentAlignment="Center" AutomationProperties.Name="Appearance" ToolTip="Appearance" SelectionChanged="Theme_Changed"/>
+    </WrapPanel>
+   </DockPanel>
+  </Border>
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+   <Grid MaxWidth="1184" Margin="18,26">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid x:Name="WorkspaceGrid" VerticalAlignment="Center">
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <Grid.ColumnDefinitions><ColumnDefinition x:Name="LeadCol" Width="0.95*"/><ColumnDefinition x:Name="CardCol" Width="1.05*"/></Grid.ColumnDefinitions>
+     <StackPanel x:Name="Hero" VerticalAlignment="Center" Margin="12,10,30,16" MaxWidth="455">
+      <TextBlock x:Name="HeroTitle" FontSize="43" FontWeight="Bold" TextWrapping="Wrap"><Run Text="Send "/><Run Text="text and files" Foreground="{DynamicResource Accent}"/><Run Text=" between devices."/></TextBlock>
+      <TextBlock Text="Share links, photos and documents directly between your PC and phone. No account or internet needed." FontSize="17" Style="{StaticResource SecondaryText}" Margin="0,12,0,0"/>
+      <Image x:Name="Art" Source="{DynamicResource HeroArt}" MaxHeight="176" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" Margin="0,22,0,0" AutomationProperties.AccessibilityView="Raw"/>
+     </StackPanel>
+     <Border x:Name="PairCard" Grid.Column="1" Style="{StaticResource Card}" MaxWidth="770" HorizontalAlignment="Stretch">
+      <StackPanel>
+       <TextBlock x:Name="CardTitle" Text="Pair your devices" FontSize="26" FontWeight="Bold"/>
+       <TextBlock x:Name="PhaseLabel" Foreground="{DynamicResource Muted}" Margin="0,4,0,12" AutomationProperties.LiveSetting="Polite"/>
+       <StackPanel x:Name="NetworkPanel">
+        <TextBlock Text="This PC’s network" FontWeight="SemiBold"/>
+        <TextBlock x:Name="NetworkHint" Text="Checking available connections…" Foreground="{DynamicResource Muted}" Margin="0,4,0,10" AutomationProperties.LiveSetting="Polite"/>
+        <ComboBox x:Name="Addresses" Visibility="Collapsed" Margin="0,2,0,10" MinHeight="38" AutomationProperties.Name="Private network" SelectionChanged="Selected_Changed"/>
+        <WrapPanel><Button x:Name="NetworkSettings" Content="Open network settings" Visibility="Collapsed" Click="NetworkSettings_Click"/><Button x:Name="Find" Content="_Check again" Click="Find_Click"/></WrapPanel>
+        <WrapPanel><Button x:Name="Prepare" Style="{StaticResource Primary}" Content="_Prepare certificate" Click="Prepare_Click" Visibility="Collapsed" IsEnabled="False"/><Button x:Name="Forget" Content="Forget stored _identity…" Click="Forget_Click" Visibility="Collapsed" IsEnabled="False"/></WrapPanel>
+       </StackPanel>
    <StackPanel x:Name="TrustPanel" Visibility="Collapsed">
-    <TextBlock Text="2. Set up trust on the phone" Style="{StaticResource Step}"/>
+    <TextBlock Text="Trust this PC on your phone" Style="{StaticResource Step}"/>
     <TextBlock Text="This phone must trust the public root belonging to this PC. Only install it on a device you own or administer. A trusted root changes device-wide trust. Never install a root from an unverified website, QR, email or chat."/>
     <TextBlock Margin="0,8,0,4" Text="Export the public .cer file and transfer it independently, for example by USB. Before trusting it, compare its complete SHA-256 fingerprint with the one below. If the phone cannot show the fingerprint, verify the transferred file on a trusted device before installing. If you can't verify it, stop."/>
     <Button x:Name="Export" HorizontalAlignment="Left" Content="_Export public certificate…" Click="Export_Click"/>
@@ -34,12 +56,12 @@
     <TextBlock x:Name="Validity" Margin="0,4,0,0"/>
     <Expander Header="Manual phone setup and removal" Margin="0,6"><TextBlock Text="Android: install the verified file as a CA certificate in your certificate or security settings. iPhone: install the verified certificate profile, then explicitly enable full trust in Certificate Trust Settings. Menu names vary. Do not bypass browser certificate warnings. Remove the root from the phone when you no longer use it, replace the PC identity, or change its address. Forgetting it here cannot remove it from your phone."/></Expander>
     <CheckBox x:Name="Trusted" Margin="0,6" Checked="Trust_Changed" Unchecked="Trust_Changed"><TextBlock Text="I verified the fingerprint and trust this PC's public root on my phone."/></CheckBox>
-    <WrapPanel><Button x:Name="Start" IsEnabled="False" Content="_Start secure invitation" Click="Start_Click"/><Button x:Name="Stop" IsEnabled="False" Content="_Disconnect" Click="Stop_Click"/><Button x:Name="StartOver" Content="Start _over…" IsEnabled="False" Click="StartOver_Click"/></WrapPanel>
+    <WrapPanel><Button Style="{StaticResource Primary}" x:Name="Start" IsEnabled="False" Content="_Start secure invitation" Click="Start_Click"/></WrapPanel>
    </StackPanel>
    <StackPanel x:Name="InvitePanel" Visibility="Collapsed">
-    <TextBlock Style="{StaticResource Step}" Text="3. Scan the invitation"/>
+    <TextBlock Style="{StaticResource Step}" Text="Scan with your phone"/>
     <TextBlock Text="Scan from the phone's camera on the same private LAN. If HTTPS gives a warning, stop. This invitation is private, expires, and can be claimed once."/>
-    <Image x:Name="InviteQr" Width="200" Height="200" HorizontalAlignment="Left" Stretch="Uniform" Margin="0,7" RenderOptions.BitmapScalingMode="NearestNeighbor" AutomationProperties.Name="Single-use private pairing QR code"/>
+    <Border Background="White" BorderBrush="{DynamicResource Accent}" BorderThickness="2" CornerRadius="16" Padding="6" HorizontalAlignment="Center" Margin="0,10"><Image x:Name="InviteQr" Width="200" Height="200" HorizontalAlignment="Left" Stretch="Uniform" Margin="0,7" RenderOptions.BitmapScalingMode="NearestNeighbor" AutomationProperties.Name="Single-use private pairing QR code"/></Border>
     <TextBlock Text="Alternative: select and copy the complete URL. Do not share it or use a synced clipboard."/>
     <TextBox x:Name="InviteAddress" IsReadOnly="True" TextWrapping="Wrap" AutomationProperties.Name="Full one-time invitation URL including its private secret"/>
     <TextBlock x:Name="InvitationClock" Margin="0,6,0,0" AutomationProperties.Name="Invitation time remaining"/>
@@ -63,23 +85,16 @@
     </Expander>
    </StackPanel>
    <StackPanel x:Name="VerifyPanel" Visibility="Collapsed">
-    <TextBlock Text="3. Compare both screens" Style="{StaticResource Step}"/>
+    <TextBlock Text="Compare both screens" Style="{StaticResource Step}"/>
     <TextBlock Text="Check that all eight digits are identical on your phone and PC. Confirm on both devices. If they differ, disconnect."/>
     <TextBox x:Name="Code" IsReadOnly="True" FontSize="25" FontFamily="Consolas" AutomationProperties.Name="Pairing verification digits" Margin="0,4,0,6"/>
-    <Button x:Name="Confirm" HorizontalAlignment="Left" Content="The digits _match" Click="Confirm_Click"/>
+    <Button Style="{StaticResource Primary}" x:Name="Confirm" HorizontalAlignment="Left" Content="The digits _match" Click="Confirm_Click"/>
    </StackPanel>
-   <StackPanel x:Name="MessagePanel" Visibility="Collapsed">
-    <TextBlock Text="4. Share on this network" Style="{StaticResource Step}"/>
-    <TextBlock Text="Text is sent only to the verified phone. Press Ctrl+Enter to send or Enter for a new line."/>
-    <TextBox x:Name="Transcript" IsReadOnly="True" MinHeight="72" MaxHeight="165" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Session messages. Select and copy text with Ctrl+C." Margin="0,8,0,5"/>
-    <TextBox x:Name="Draft" MaxLength="8000" MinHeight="48" MaxHeight="140" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" PreviewKeyDown="Draft_KeyDown" AutomationProperties.Name="Message, maximum 8000 characters" Margin="0,0,0,5"/>
-    <Button x:Name="Send" Content="Send _text" HorizontalAlignment="Left" Click="Send_Click"/>
-
-    <TextBlock Text="Files" FontWeight="SemiBold" Margin="0,12,0,3" FontSize="17"/>
-    <Border x:Name="FileDrop" BorderThickness="1" BorderBrush="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}" Padding="10" AllowDrop="True" PreviewDragOver="Files_DragOver" PreviewDrop="Files_Drop">
+   <TabControl x:Name="MessagePanel" Visibility="Collapsed" Margin="0,10" AutomationProperties.Name="Share with your phone">
+    <TabItem Header="Files"><StackPanel Margin="12">    <Border x:Name="FileDrop" BorderThickness="1" BorderBrush="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}" Padding="10" AllowDrop="True" PreviewDragOver="Files_DragOver" PreviewDrop="Files_Drop">
      <StackPanel>
       <TextBlock Text="Drop files here or use Choose files. Each file can be up to 128 MB."/>
-      <Button x:Name="ChooseFiles" Content="Choose _files…" HorizontalAlignment="Left" Margin="0,6,0,0" Click="ChooseFiles_Click"/>
+      <Button Style="{StaticResource Primary}" x:Name="ChooseFiles" Content="Choose _files…" HorizontalAlignment="Left" Margin="0,6,0,0" Click="ChooseFiles_Click"/>
      </StackPanel>
     </Border>
     <ListBox x:Name="FileItems" MinHeight="55" MaxHeight="168" Margin="0,8,0,3" SelectionChanged="FileSelection_Changed" AutomationProperties.Name="Session files" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -98,24 +113,37 @@
      <Button x:Name="DeclineFile" Content="_Decline" IsEnabled="False" Click="DeclineFile_Click"/>
      <Button x:Name="CancelFile" Content="C_ancel file" IsEnabled="False" Click="CancelFile_Click"/>
     </WrapPanel>
-   </StackPanel>
-   <Expander Header="Sharing settings and local history" Margin="0,15,0,0">
+</StackPanel></TabItem>
+    <TabItem Header="Text"><StackPanel Margin="12">    <TextBlock Text="Text is sent only to the verified phone. Press Ctrl+Enter to send or Enter for a new line."/>
+    <TextBox x:Name="Transcript" IsReadOnly="True" MinHeight="72" MaxHeight="165" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Session messages. Select and copy text with Ctrl+C." Margin="0,8,0,5"/>
+    <TextBox x:Name="Draft" MaxLength="8000" MinHeight="48" MaxHeight="140" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" PreviewKeyDown="Draft_KeyDown" AutomationProperties.Name="Message, maximum 8000 characters" Margin="0,0,0,5"/>
+    <Button Style="{StaticResource Primary}" x:Name="Send" Content="Send _text" HorizontalAlignment="Left" Click="Send_Click"/>
+
+</StackPanel></TabItem>
+   </TabControl>
+       <WrapPanel x:Name="SessionActions" Visibility="Collapsed"><Button x:Name="Stop" IsEnabled="False" Content="_Disconnect" Click="Stop_Click"/><Button x:Name="StartOver" Content="Start _over…" IsEnabled="False" Click="StartOver_Click"/></WrapPanel>
+       <TextBlock x:Name="Feedback" Foreground="{DynamicResource Accent}" AutomationProperties.LiveSetting="Polite" Margin="0,6,0,2"/>
+       <TextBlock x:Name="ArrivalNotice" AutomationProperties.LiveSetting="Polite"/>
+   <Expander Header="Settings and local preview" Margin="0,15,0,0">
     <StackPanel Margin="0,8,0,0">
      <WrapPanel>
-      <Button Content="Open transfer _history" Click="History_Click"/>
+
       <Button x:Name="ChooseFolder" Content="Set save fol_der…" Click="ChooseFolder_Click"/>
-      <ComboBox x:Name="ThemePicker" MinWidth="95" Margin="0,0,8,6" AutomationProperties.Name="Color theme" SelectionChanged="Theme_Changed"/>
+
      </WrapPanel>
      <TextBlock x:Name="SaveFolderLabel" Text="No automatic save folder selected."/>
      <CheckBox x:Name="AutoAccept" Checked="AutoAccept_Changed" Unchecked="AutoAccept_Changed" Margin="0,7,0,0">
       <TextBlock Text="Automatically accept new files from verified phones"/>
      </CheckBox>
      <TextBlock Text="Existing offers are not accepted by this toggle. Received files are never opened automatically; saved files stay on your PC when history is removed." Margin="0,4,0,0"/>
+     <Button Content="Open PC-only preview…" Click="Preview_Click" HorizontalAlignment="Left" Margin="0,12,0,0"/>
     </StackPanel>
    </Expander>
-   <TextBlock x:Name="ArrivalNotice" Margin="0,12,0,0" AutomationProperties.LiveSetting="Polite"/>
-   <TextBlock x:Name="PhaseLabel" FontWeight="SemiBold" Margin="0,20,0,2" Text="Not listening." AutomationProperties.LiveSetting="Polite"/>
-   <TextBlock x:Name="Feedback" Margin="0,2,0,6" AutomationProperties.LiveSetting="Polite"/>
-  </StackPanel>
- </ScrollViewer>
+      </StackPanel>
+     </Border>
+    </Grid>
+    <TextBlock Grid.Row="1" HorizontalAlignment="Center" Style="{StaticResource SecondaryText}" Text="Direct, encrypted transfers between your devices" FontSize="13" Margin="0,22,0,0"/>
+   </Grid>
+  </ScrollViewer>
+ </DockPanel>
 </Window>
