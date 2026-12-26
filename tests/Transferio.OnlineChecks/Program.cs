@@ -50,6 +50,24 @@ internal static class Program
     private static async Task<T?> Eval<T>(CoreWebView2 web, string script) =>
         JsonSerializer.Deserialize<T>(await web.ExecuteScriptAsync(script));
 
+    // Radix Tabs use pointer-down, focus and keyboard behavior. Drive the actual embedded
+    // browser's pointer instead of invoking DOM click(), which misses these events.
+    private static async Task ClickAsync(CoreWebView2 web, string target)
+    {
+        var point = await Eval<double[]>(web,"(() => { const e = " + target +
+            "; if (!e) return null; e.scrollIntoView({block:'center'}); const r=e.getBoundingClientRect(); return [r.x+r.width/2,r.y+r.height/2]; })()");
+        Require(point is { Length: 2 });
+        var x = point![0]; var y = point[1];
+        foreach (var type in new[] { "mousePressed", "mouseReleased" })
+            await web.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",
+                JsonSerializer.Serialize(new { type, x, y, button="left",clickCount=1 }));
+    }
+
+    private const string CloseHistory = "document.querySelector('[aria-label=\"Close history\"]')";
+    private static string Button(string name) =>
+        "[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===" + JsonSerializer.Serialize(name) + ")";
+    private static string Tab(string name) =>
+        "[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent.trim()===" + JsonSerializer.Serialize(name) + ")";
     private static async Task CheckAsync()
     {
         var publicOrigin = OnlineWindow.ProductionOrigin;
@@ -123,16 +141,17 @@ internal static class Program
             await WaitAsync(async () => await Eval<bool>(web,"Boolean(document.querySelector('#choose-files'))"));
             Pass("phone-size Edge joins the web invitation; six-digit verification before sharing");
 
-            stage = "exchange synthetic text in both directions";
-            await web.ExecuteScriptAsync("document.querySelector('[role=tab][data-state]') && [...document.querySelectorAll('[role=tab]')].find(b=>b.textContent.trim()==='Text').click()");
+            stage = "desktop switches to the Text tab";
+            await ClickAsync(web,Tab("Text"));
             await WaitAsync(async () => await Eval<bool>(web,"Boolean(document.querySelector('textarea'))"));
-            await web.ExecuteScriptAsync("""
-                (() => { const input=document.querySelector('textarea');
-                  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'Desktop online sample');
-                  input.dispatchEvent(new Event('input',{bubbles:true})); })()
-                """);
-            await web.ExecuteScriptAsync("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Send').click()");
+            stage = "desktop enters text and sends";
+            await ClickAsync(web,"document.querySelector('textarea')");
+            await web.CallDevToolsProtocolMethodAsync("Input.insertText",JsonSerializer.Serialize(new { text="Desktop online sample" }));
+            Require(await Eval<string>(web,"document.querySelector('textarea').value") == "Desktop online sample");
+            await ClickAsync(web,Button("Send"));
+            stage = "phone receives desktop text";
             await guest.GetByText("Desktop online sample",new() { Exact=true }).WaitForAsync();
+            stage = "phone sends reverse text";
             await guest.GetByRole(AriaRole.Button,new() { Name="Close history" }).ClickAsync();
             await guest.GetByRole(AriaRole.Tab,new() { Name="Text",Exact=true }).ClickAsync();
             await guest.GetByLabel("Message",new() { Exact=true }).FillAsync("Phone online sample");
@@ -140,12 +159,14 @@ internal static class Program
             await WaitAsync(async () => await Eval<bool>(web,"document.body.innerText.includes('Phone online sample')"));
             Pass("native online and phone web exchange both text messages");
 
-            stage = "exchange a synthetic file";
+            stage = "desktop switches to the Files tab";
+            if (await Eval<bool>(web,"Boolean(" + CloseHistory + ")")) await ClickAsync(web,CloseHistory);
+            await ClickAsync(web,Tab("Files"));
+            await WaitAsync(async () => await Eval<bool>(web,"Boolean(document.querySelector('input[type=file]'))"));
+            stage = "desktop sends synthetic file";
             var downloadPending = guest.WaitForDownloadAsync(new() { Timeout=35000 });
             await web.ExecuteScriptAsync("""
                 (() => {
-                  const close=document.querySelector('[aria-label="Close history"]'); close?.click();
-                  [...document.querySelectorAll('[role=tab]')].find(b=>b.textContent.trim()==='Files').click();
                   const input=document.querySelector('input[type=file]');
                   const file=new File(['Online file bytes'],'transferio-ci.txt',{type:'text/plain'});
                   const dt=new DataTransfer();dt.items.add(file);input.files=dt.files;
@@ -177,7 +198,8 @@ internal static class Program
                 };
             };
             if (await guest.GetByRole(AriaRole.Button,new() { Name="Close history" }).IsVisibleAsync())
-                await guest.GetByRole(AriaRole.Button,new() { Name="Close history" }).ClickAsync();
+                stage = "phone sends reverse text";
+            await guest.GetByRole(AriaRole.Button,new() { Name="Close history" }).ClickAsync();
             await guest.GetByRole(AriaRole.Tab,new() { Name="Files",Exact=true }).ClickAsync();
             await guest.Locator("input[type=file]").SetInputFilesAsync(new FilePayload
             {
@@ -194,10 +216,8 @@ internal static class Program
             await Task.Delay(500);
             Require(window.PageReady && web.Source == prior);
             Pass("native top-level navigation refuses unrelated hosts");
-            await web.ExecuteScriptAsync("""
-                document.querySelector('[aria-label="Close history"]')?.click();
-                [...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Disconnect')?.click();
-                """);
+            if (await Eval<bool>(web,"Boolean(" + CloseHistory + ")")) await ClickAsync(web,CloseHistory);
+            await ClickAsync(web,Button("Disconnect"));
             await guest.GetByRole(AriaRole.Heading,new() { Name="Connection ended" }).WaitForAsync();
             Pass("native web disconnect ends the mobile browser session");
         }
