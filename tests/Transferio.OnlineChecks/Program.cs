@@ -5,26 +5,27 @@ using Microsoft.Playwright;
 using Microsoft.Web.WebView2.Core;
 using Transferio.Desktop;
 
-internal static class Program
+internal static partial class Program
 {
     // This runner is deliberately separate from the shipped executable. It talks only to a pinned local
     // checkout of the real website and uses synthetic inputs and a disposable WebView2 profile.
     [STAThread]
     private static int Main()
     {
+        bool direct = Environment.GetEnvironmentVariable("TRANSFERIO_DIRECT_OFFLINE_CI") == "1";
         if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
             Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
-            Environment.GetEnvironmentVariable("TRANSFERIO_ONLINE_CI") != "1")
+            (!direct && Environment.GetEnvironmentVariable("TRANSFERIO_ONLINE_CI") != "1"))
             return 2;
         var app = new App(integrationHarness: true) { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.InitializeComponent(); // Load the actual desktop app resources.
         app.Startup += async (_, _) =>
         {
-            try { await CheckAsync(); app.Shutdown(0); }
+            try { if (direct) await CheckDirectOfflineAsync(); else await CheckAsync(); app.Shutdown(0); }
             catch (Exception ex)
             {
                 // Do not print invitation secrets or full URL-bearing Playwright exceptions.
-                Console.Error.WriteLine("FAIL: Online check, " + stage + " (" + ex.GetType().Name + ")");
+                Console.Error.WriteLine("FAIL: " + (direct ? "Direct offline" : "Online") + " check, " + stage + " (" + ex.GetType().Name + ")");
                 app.Shutdown(1);
             }
         };

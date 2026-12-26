@@ -1,6 +1,7 @@
 using System.Net.Http;
 using System.Windows;
 using Transferio.Preview;
+using Transferio.History;
 
 namespace Transferio.Desktop;
 
@@ -16,13 +17,24 @@ public partial class App : Application
         base.OnStartup(e);
         if (integrationHarness) return;
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        if (e.Args.Length == 0 || e.Args is ["--offline"] || e.Args is ["--online"])
+        if (e.Args.Length == 0 || e.Args is ["--offline"] || e.Args is ["--online"] || e.Args is ["--lan"])
         {
             var settingsLoaded = await DesktopData.LoadAsync();
             DesktopData.ApplyTheme();
-            bool offline = e.Args is ["--offline"] || (e.Args.Length == 0 &&
-                (!settingsLoaded || DesktopData.Settings.PreferOffline));
-            ShowWorkspace(offline, settingsLoaded);
+            ShowWorkspace(ChooseWorkspace(e.Args,settingsLoaded,DesktopData.Settings,OfflineWebBundle.IsConfigured),settingsLoaded);
+            return;
+        }
+        if (e.Args is ["--check-offline-bundle"])
+        {
+            int bundleResult = 1;
+            try
+            {
+                _ = OfflineWebBundle.LoadPackaged();
+                Console.WriteLine("Verified pinned bundled offline web assets.");
+                bundleResult = 0;
+            }
+            catch (Exception) { Console.Error.WriteLine("Pinned offline bundle missing or invalid."); }
+            Shutdown(bundleResult);
             return;
         }
         // Read-only support probe: never reports network names, IPs, profile IDs or user data.
@@ -38,6 +50,7 @@ public partial class App : Application
             result = 1;
             try
             {
+                if (OfflineWebBundle.IsConfigured) await CheckPackagedDirectWorkspaceAsync();
                 // Exercise packaged WPF XAML, both embedded browser assets, and actual HTTP.
                 var shell = new ShellWindow();
                 var history = new HistoryWindow();
@@ -89,39 +102,95 @@ public partial class App : Application
         Shutdown(result);
     }
 
-    private void ShowWorkspace(bool offline, bool settingsAvailable)
+    private static async Task CheckPackagedDirectWorkspaceAsync()
     {
-        bool? next = null;
+        // Load the actual shipped assets from the actual compiled EXE in an isolated profile.
+        // No internet, network listener, production browser state, camera or session invitation.
+        var loaded = OfflineWebBundle.LoadPackaged();
+        var profile = System.IO.Directory.CreateTempSubdirectory("transferio-bundle-smoke-");
+        try
+        {
+            var window = OnlineWindow.BundledOfflineTest(profile.FullName,() => loaded);
+            try
+            {
+                window.Show();
+                await window.OpenAsync();
+                var until = DateTimeOffset.UtcNow.AddSeconds(20);
+                while (DateTimeOffset.UtcNow < until)
+                {
+                    if (window.PageReady && window.ActiveBrowser is { } core)
+                    {
+                        var ready = await core.ExecuteScriptAsync(
+                            "isSecureContext && location.hash === '#offline' && [...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Create offline invitation')");
+                        if (ready == "true" && window.RejectedExternalRequests == 0) return;
+                    }
+                    await Task.Delay(100);
+                }
+                throw new InvalidOperationException("Packaged direct offline workspace did not open from the verified local origin.");
+            }
+            finally { window.Close(); }
+        }
+        finally
+        {
+            // The disposed browser can briefly hold profile files open. Delete only this empty test user's profile.
+            try { profile.Delete(recursive: true); } catch (System.IO.IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    internal enum WorkspaceMode { Online, DirectOffline, BrowserLan }
+
+    internal static WorkspaceMode ChooseWorkspace(string[] arguments,bool settingsAvailable,TransferSettings settings,bool bundleConfigured)
+    {
+        var offlineMode = bundleConfigured ? WorkspaceMode.DirectOffline : WorkspaceMode.BrowserLan;
+        if (arguments is ["--online"]) return WorkspaceMode.Online;
+        if (arguments is ["--lan"]) return WorkspaceMode.BrowserLan;
+        if (arguments is ["--offline"]) return offlineMode;
+        if (!settingsAvailable) return WorkspaceMode.BrowserLan;
+        if (!settings.PreferOffline) return WorkspaceMode.Online;
+        return settings.PreferBrowserLan ? WorkspaceMode.BrowserLan : offlineMode;
+    }
+
+    private void ShowWorkspace(WorkspaceMode mode,bool settingsAvailable)
+    {
+        WorkspaceMode? next = null;
         Window workspace;
-        if (offline)
+        var offlineMode = OfflineWebBundle.IsConfigured ? WorkspaceMode.DirectOffline : WorkspaceMode.BrowserLan;
+        if (mode == WorkspaceMode.BrowserLan)
         {
             var local = new BrowserPairingWindow();
             if (!settingsAvailable) local.ReportSettingsUnavailable();
+            if (OfflineWebBundle.IsConfigured) local.ShowDirectOfflineOption();
             local.Loaded += async (_, _) => await local.RefreshNetworksAsync();
-            local.OnlineRequested += () => { next = false; local.Close(); };
+            local.OnlineRequested += () => { next = WorkspaceMode.Online; local.Close(); };
+            local.DirectOfflineRequested += () => { next = offlineMode; local.Close(); };
             workspace = local;
         }
         else
         {
-            var online = new OnlineWindow();
-            online.Loaded += async (_, _) => await online.OpenAsync();
-            online.OfflineRequested += () => { next = true; online.Close(); };
-            workspace = online;
+            var web = mode == WorkspaceMode.DirectOffline ? OnlineWindow.BundledOffline() : new OnlineWindow();
+            web.Loaded += async (_, _) => await web.OpenAsync();
+            web.OfflineRequested += () => { next = offlineMode; web.Close(); };
+            web.OnlineRequested += () => { next = WorkspaceMode.Online; web.Close(); };
+            web.BrowserLanRequested += () => { next = WorkspaceMode.BrowserLan; web.Close(); };
+            workspace = web;
         }
         MainWindow = workspace;
         workspace.Closed += async (_, _) =>
         {
-            if (next is not bool preferOffline) { Shutdown(); return; }
+            if (next is not WorkspaceMode selected) { Shutdown(); return; }
             bool saved = true;
             try
             {
-                // Save only explicit mode changes, never a transient network failure.
                 if (settingsAvailable)
-                    await DesktopData.SaveSettings(DesktopData.Settings with { PreferOffline = preferOffline });
+                    await DesktopData.SaveSettings(DesktopData.Settings with
+                    {
+                        PreferOffline = selected != WorkspaceMode.Online,
+                        PreferBrowserLan = selected == WorkspaceMode.BrowserLan && OfflineWebBundle.IsConfigured
+                    });
                 else saved = false;
             }
             catch (Exception) { saved = false; }
-            ShowWorkspace(preferOffline, saved);
+            ShowWorkspace(selected,saved);
             if (!saved && MainWindow is OnlineWindow failed) failed.ReportPreferenceFailure();
         };
         workspace.Show();

@@ -1,6 +1,6 @@
 # Transferio Windows parity ledger
 
-Baseline: [web README and changelog at a75a70f](https://github.com/martoms/transferio/tree/a75a70f), the [pairing/text/accessibility scenarios](https://github.com/martoms/transferio/tree/a75a70f/openspec/changes/add-verified-text-transfer/specs) and [file scenarios](https://github.com/martoms/transferio/blob/a75a70f/openspec/changes/add-resumable-files/specs/file-transfer/spec.md). The web repo is a behavioral reference, not a build or runtime dependency. Match the behavior where practical, not the layout or protocol. This ledger distinguishes the intended behavior from evidence.
+Baseline: [web README and changelog at a75a70f](https://github.com/martoms/transferio/tree/a75a70f), the [pairing/text/accessibility scenarios](https://github.com/martoms/transferio/tree/a75a70f/openspec/changes/add-verified-text-transfer/specs) and [file scenarios](https://github.com/martoms/transferio/blob/a75a70f/openspec/changes/add-resumable-files/specs/file-transfer/spec.md). The following original Browser LAN ledger treats the web repo as a behavioral reference, not a build or runtime dependency. The separate Online workspace uses the current web app, while the new Direct offline workspace bundles a pinned build of the web application itself (see its section below). This ledger distinguishes the intended behavior from evidence.
 
 | Behavior | Web baseline | Windows and bundled phone page target / difference | Evidence |
 | --- | --- | --- | --- |
@@ -18,4 +18,21 @@ Baseline: [web README and changelog at a75a70f](https://github.com/martoms/trans
 
 [Trust setup and physical test card](pairing-gate.md) • [Feature completion](feature-workflow.md) • [Remaining browser parity](../openspec/changes/close-browser-parity-gaps/)
 
-Implementation and hosted testing may continue while no physical phone is available. Leave platform acceptance and release claims open until tested. An Android APK or native companion is outside the current browser-first effort.
+Implementation and hosted testing may continue while no physical phone is available. Leave platform acceptance and release claims open until tested. A separately packaged Android companion has its own implementation and acceptance evidence.
+
+
+## Shared direct offline workspace
+
+Direct offline mode runs a pinned build of the web application rather than duplicating
+its WebRTC protocol. It uses a dedicated, local HTTPS virtual host and a separate
+WebView2 profile. No public page assets or signaling requests are allowed in this
+mode. The existing online website mode and native browser LAN workspace remain
+selectable. For a browser without a prior cached/installed app shell, use the
+browser LAN procedure or get the app while online.
+
+Release evidence must include decoded offer and reply QR interoperability on the
+actual packaged desktop shell, text/file bytes both directions without public
+signaling, and separate physical Android/iPhone browser tests with WAN and mobile
+data disabled. Camera-free code import is an alternative to scanning a QR; it is
+the full invitation/reply code, not a short offline lookup number. Direct paths
+may still be blocked by guest network isolation or OS/browser network restrictions.

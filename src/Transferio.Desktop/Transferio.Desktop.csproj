@@ -23,4 +23,14 @@
     <None Update="ThirdParty/Microsoft.Windows.SDK.NOTICE.txt" TargetPath="notices/Microsoft.Windows.SDK.NOTICE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
     <None Update="ThirdParty/Net.Codecrete.QrCodeGenerator.LICENSE.txt" TargetPath="notices/Net.Codecrete.QrCodeGenerator.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
   </ItemGroup>
+  <!-- Set these only from the verified web fixture's built dist and manifest at packaging time. -->
+  <ItemGroup Condition="'$(TransferioOfflineAssets)' != '' and '$(TransferioOfflineWebSource)' != '' and '$(TransferioOfflineWebManifestSha256)' != ''">
+    <AssemblyMetadata Include="TransferioOfflineWebSource" Value="$(TransferioOfflineWebSource)" />
+    <AssemblyMetadata Include="TransferioOfflineWebManifestSha256" Value="$(TransferioOfflineWebManifestSha256)" />
+    <Content Include="$(TransferioOfflineAssets)/**/*">
+      <TargetPath>offline-web/%(RecursiveDir)%(Filename)%(Extension)</TargetPath>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
 </Project>

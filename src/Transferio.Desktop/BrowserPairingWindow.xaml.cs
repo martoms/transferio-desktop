@@ -179,6 +179,16 @@ public partial class BrowserPairingWindow : Window
     }
 
     internal event Action? OnlineRequested;
+    internal event Action? DirectOfflineRequested;
+    internal void ShowDirectOfflineOption() => UseDirectOffline.Visibility = Visibility.Visible;
+    private void DirectOffline_Click(object sender,RoutedEventArgs e)
+    {
+        if (closing || busy) return;
+        if ((server is not null || Draft.Text.Length != 0) &&
+            MessageBox.Show(this,"Switching ends this browser LAN session and discards unfinished transfers or drafts. Saved files remain. Continue?",
+                "Use direct offline?",MessageBoxButton.YesNo,MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        DirectOfflineRequested?.Invoke();
+    }
     private void Online_Click(object sender, RoutedEventArgs e)
     {
         if (closing || busy) return;
@@ -405,6 +415,7 @@ public partial class BrowserPairingWindow : Window
         var network = selected;
         Find.IsEnabled = live && idle;
         UseOnline.IsEnabled = live;
+        UseDirectOffline.IsEnabled = live;
         NetworkSettings.IsEnabled = live && idle;
         NetworkPanel.Visibility = Visible(idle && (!rememberedEnrollment || showNetworkDetails));
         Prepare.Visibility = Visible(network is not null && identity is null && !identityLoadFailed);

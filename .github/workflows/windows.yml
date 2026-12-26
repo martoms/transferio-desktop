@@ -10,6 +10,10 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 25
+    env:
+      TRANSFERIO_WEB_SOURCE: 22b211ba0a18c4ce90b66a9465ca6ca5735d720b
+      # Enable only by pinning a verified web commit with the shared offline route.
+      TRANSFERIO_OFFLINE_WEB_SOURCE: 22b211ba0a18c4ce90b66a9465ca6ca5735d720b
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -55,7 +59,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: martoms/transferio
-          ref: 2aa7d948a90890debe018417e71a3dfb804e8213
+          ref: ${{ env.TRANSFERIO_WEB_SOURCE }}
           path: .online-web-fixture
           persist-credentials: false
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
@@ -86,15 +90,68 @@ jobs:
           } finally {
             & taskkill.exe /PID $web.Id /T /F | Out-Null
           }
+      - name: Prepare verified bundled offline assets
+        id: offline
+        if: env.TRANSFERIO_OFFLINE_WEB_SOURCE != ''
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          if ($env:TRANSFERIO_OFFLINE_WEB_SOURCE -ne $env:TRANSFERIO_WEB_SOURCE) { throw 'Both browser checks and bundle must use the same pinned web source.' }
+          $fixture = Join-Path $env:GITHUB_WORKSPACE '.online-web-fixture'
+          pnpm --dir $fixture build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $bundle = node tools/prepare-offline-bundle.mjs $fixture $env:TRANSFERIO_OFFLINE_WEB_SOURCE (Join-Path $env:RUNNER_TEMP 'verified-offline-web')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $meta = $bundle | ConvertFrom-Json
+          "directory=$($meta.directory)" >> $env:GITHUB_OUTPUT
+          "source=$($meta.source)" >> $env:GITHUB_OUTPUT
+          "manifestSha256=$($meta.manifestSha256)" >> $env:GITHUB_OUTPUT
+      - name: Verify direct offline desktop and mobile web QR roundtrip
+        if: env.TRANSFERIO_OFFLINE_WEB_SOURCE != ''
+        timeout-minutes: 8
+        shell: pwsh
+        env:
+          TRANSFERIO_DIRECT_OFFLINE_CI: '1'
+          TRANSFERIO_TEST_BUNDLE_DIR: ${{ steps.offline.outputs.directory }}
+          TRANSFERIO_TEST_BUNDLE_SOURCE: ${{ steps.offline.outputs.source }}
+          TRANSFERIO_TEST_BUNDLE_MANIFEST: ${{ steps.offline.outputs.manifestSha256 }}
+        run: |
+          $fixture = Join-Path $env:GITHUB_WORKSPACE '.online-web-fixture'
+          # Static built assets only: intentionally no online signaling service in this test.
+          $web = Start-Process -FilePath (Get-Command pnpm.cmd).Source -ArgumentList @('exec','vite','preview','--host','127.0.0.1','--strictPort','--port','4178') -WorkingDirectory $fixture -WindowStyle Hidden -PassThru
+          try {
+            $ready = $false
+            for ($i=0; $i -lt 40; $i++) {
+              try { if ((Invoke-WebRequest 'http://127.0.0.1:4178/' -TimeoutSec 2).StatusCode -eq 200) { $ready = $true; break } } catch {}
+              Start-Sleep -Seconds 1
+            }
+            if (!$ready) { throw 'Pinned static offline fixture failed to start.' }
+            dotnet run --project tests/Transferio.OnlineChecks/Transferio.OnlineChecks.csproj -c Release
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          } finally {
+            & taskkill.exe /PID $web.Id /T /F | Out-Null
+          }
       - name: Publish and smoke-test the packaged executable
         if: steps.source.outputs.available == 'true'
         shell: pwsh
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'Transferio'
-          dotnet publish src/Transferio.Desktop/Transferio.Desktop.csproj -c Release -r win-x64 --self-contained true -o $out -p:DebugType=None -p:DebugSymbols=false
+          $bundleArgs = @()
+          if ($env:TRANSFERIO_OFFLINE_WEB_SOURCE) {
+            $bundleArgs = @(
+              "-p:TransferioOfflineAssets=${{ steps.offline.outputs.directory }}",
+              "-p:TransferioOfflineWebSource=${{ steps.offline.outputs.source }}",
+              "-p:TransferioOfflineWebManifestSha256=${{ steps.offline.outputs.manifestSha256 }}"
+            )
+          }
+          dotnet publish src/Transferio.Desktop/Transferio.Desktop.csproj -c Release -r win-x64 --self-contained true -o $out -p:DebugType=None -p:DebugSymbols=false @bundleArgs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $exe = Join-Path $out 'Transferio.exe'
           if (-not (Test-Path $exe)) { throw 'Published Transferio.exe missing.' }
+          if ($env:TRANSFERIO_OFFLINE_WEB_SOURCE) {
+            $bundleCheck = Start-Process -FilePath $exe -ArgumentList '--check-offline-bundle' -PassThru -Wait -WindowStyle Hidden -WorkingDirectory $out
+            if ($bundleCheck.ExitCode -ne 0) { throw 'Published offline web bundle integrity failed.' }
+          }
           foreach ($library in @('hostfxr.dll','coreclr.dll','PresentationFramework.dll','Transferio.Pairing.dll','Transferio.History.dll','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wpf.dll')) {
             if (-not (Test-Path -LiteralPath (Join-Path $out $library))) { throw ('Standalone package missing ' + $library) }
           }
@@ -127,6 +184,19 @@ jobs:
             Copy-Item -LiteralPath 'LICENSE' -Destination (Join-Path $out 'LICENSE-Transferio.txt')
             $notices = Join-Path $out 'notices'
             New-Item -ItemType Directory -Force $notices | Out-Null
+            if ($env:TRANSFERIO_OFFLINE_WEB_SOURCE) {
+              $fixture = Join-Path $env:GITHUB_WORKSPACE '.online-web-fixture'
+              Copy-Item -LiteralPath (Join-Path $fixture 'LICENSE') -Destination (Join-Path $notices 'LICENSE-Transferio-Web.txt')
+              Copy-Item -LiteralPath (Join-Path $out 'offline-web/third-party-licenses.md') -Destination (Join-Path $notices 'ThirdParty-Transferio-Web.md')
+              $font = Join-Path $fixture 'node_modules/@fontsource-variable/inter'
+              $fontNotices = @(Get-ChildItem -LiteralPath $font -File | Where-Object { $_.Name -match '^(LICENSE|OFL)' })
+              if (!$fontNotices.Count) { throw 'Bundled Inter font notice missing.' }
+              foreach ($notice in $fontNotices) { Copy-Item -LiteralPath $notice.FullName -Destination (Join-Path $notices ('Web-Inter-' + $notice.Name)) }
+              $qrPackage = Join-Path $fixture 'node_modules/@zxing/library'
+              $qrNotices = @(Get-ChildItem -LiteralPath $qrPackage -File | Where-Object { $_.Name -match '^(LICENSE|NOTICE|COPYING)' })
+              if (!$qrNotices.Count) { throw 'Bundled ZXing license missing.' }
+              foreach ($notice in $qrNotices) { Copy-Item -LiteralPath $notice.FullName -Destination (Join-Path $notices ('Web-ZXing-' + $notice.Name)) }
+            }
             $cache = ((dotnet nuget locals global-packages --list) -replace '^global-packages:\s*','').Trim()
             $deps = Get-Content -Raw (Join-Path $out 'Transferio.deps.json') | ConvertFrom-Json -AsHashtable
             $ids = @('Microsoft.NETCore.App.Runtime.win-x64','Microsoft.WindowsDesktop.App.Runtime.win-x64','Microsoft.AspNetCore.App.Runtime.win-x64')
