@@ -50,7 +50,7 @@ public partial class App : Application
             result = 1;
             try
             {
-                if (OfflineWebBundle.IsConfigured) _ = OfflineWebBundle.LoadPackaged();
+                if (OfflineWebBundle.IsConfigured) await CheckPackagedDirectWorkspaceAsync();
                 // Exercise packaged WPF XAML, both embedded browser assets, and actual HTTP.
                 var shell = new ShellWindow();
                 var history = new HistoryWindow();
@@ -100,6 +100,41 @@ public partial class App : Application
         }
         Environment.ExitCode = result;
         Shutdown(result);
+    }
+
+    private static async Task CheckPackagedDirectWorkspaceAsync()
+    {
+        // Load the actual shipped assets from the actual compiled EXE in an isolated profile.
+        // No internet, network listener, production browser state, camera or session invitation.
+        var loaded = OfflineWebBundle.LoadPackaged();
+        var profile = System.IO.Directory.CreateTempSubdirectory("transferio-bundle-smoke-");
+        try
+        {
+            var window = OnlineWindow.BundledOfflineTest(profile.FullName,() => loaded);
+            try
+            {
+                window.Show();
+                await window.OpenAsync();
+                var until = DateTimeOffset.UtcNow.AddSeconds(20);
+                while (DateTimeOffset.UtcNow < until)
+                {
+                    if (window.PageReady && window.ActiveBrowser is { } core)
+                    {
+                        var ready = await core.ExecuteScriptAsync(
+                            "isSecureContext && location.hash === '#offline' && [...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Create offline invitation')");
+                        if (ready == "true" && window.RejectedExternalRequests == 0) return;
+                    }
+                    await Task.Delay(100);
+                }
+                throw new InvalidOperationException("Packaged direct offline workspace did not open from the verified local origin.");
+            }
+            finally { window.Close(); }
+        }
+        finally
+        {
+            // The disposed browser can briefly hold profile files open. Delete only this empty test user's profile.
+            try { profile.Delete(recursive: true); } catch (System.IO.IOException) { } catch (UnauthorizedAccessException) { }
+        }
     }
 
     internal enum WorkspaceMode { Online, DirectOffline, BrowserLan }

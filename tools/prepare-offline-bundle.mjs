@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const publicExtensions = new Set([
   '.html','.js','.mjs','.css','.svg','.png','.jpg','.jpeg','.webp','.ico',
-  '.woff','.woff2','.ttf','.json','.webmanifest','.txt','.xml','.wasm',
+  '.woff','.woff2','.ttf','.json','.webmanifest','.txt','.xml','.wasm','.md',
 ])
 
 export function createBundle(dist, output, source) {
@@ -56,6 +56,7 @@ export function preparePinnedFixture(fixture,expectedSource,destination) {
   const actual = execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim()
   if (actual !== expectedSource || execFileSync('git',['status','--porcelain','--untracked-files=no'],{cwd:root,encoding:'utf8'}).trim())
     throw new Error('Web source does not match the exact clean pinned commit')
+  if (!existsSync(join(root,'dist','third-party-licenses.md'))) throw new Error('Missing bundled web dependency notices')
   return createBundle(join(root,'dist'),destination,actual)
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

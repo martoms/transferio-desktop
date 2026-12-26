@@ -11,9 +11,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     env:
-      TRANSFERIO_WEB_SOURCE: 2aa7d948a90890debe018417e71a3dfb804e8213
+      TRANSFERIO_WEB_SOURCE: 63a8f623fd4e4131a7638f9fc9b555a16b33fb58
       # Enable only by pinning a verified web commit with the shared offline route.
-      TRANSFERIO_OFFLINE_WEB_SOURCE: ''
+      TRANSFERIO_OFFLINE_WEB_SOURCE: 63a8f623fd4e4131a7638f9fc9b555a16b33fb58
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -184,6 +184,15 @@ jobs:
             Copy-Item -LiteralPath 'LICENSE' -Destination (Join-Path $out 'LICENSE-Transferio.txt')
             $notices = Join-Path $out 'notices'
             New-Item -ItemType Directory -Force $notices | Out-Null
+            if ($env:TRANSFERIO_OFFLINE_WEB_SOURCE) {
+              $fixture = Join-Path $env:GITHUB_WORKSPACE '.online-web-fixture'
+              Copy-Item -LiteralPath (Join-Path $fixture 'LICENSE') -Destination (Join-Path $notices 'LICENSE-Transferio-Web.txt')
+              Copy-Item -LiteralPath (Join-Path $out 'offline-web/third-party-licenses.md') -Destination (Join-Path $notices 'ThirdParty-Transferio-Web.md')
+              $font = Join-Path $fixture 'node_modules/@fontsource-variable/inter'
+              $fontNotices = @(Get-ChildItem -LiteralPath $font -File | Where-Object { $_.Name -match '^(LICENSE|OFL)' })
+              if (!$fontNotices.Count) { throw 'Bundled Inter font notice missing.' }
+              foreach ($notice in $fontNotices) { Copy-Item -LiteralPath $notice.FullName -Destination (Join-Path $notices ('Web-Inter-' + $notice.Name)) }
+            }
             $cache = ((dotnet nuget locals global-packages --list) -replace '^global-packages:\s*','').Trim()
             $deps = Get-Content -Raw (Join-Path $out 'Transferio.deps.json') | ConvertFrom-Json -AsHashtable
             $ids = @('Microsoft.NETCore.App.Runtime.win-x64','Microsoft.WindowsDesktop.App.Runtime.win-x64','Microsoft.AspNetCore.App.Runtime.win-x64')

@@ -1,6 +1,6 @@
 # Transferio Windows parity ledger
 
-Baseline: [web README and changelog at a75a70f](https://github.com/martoms/transferio/tree/a75a70f), the [pairing/text/accessibility scenarios](https://github.com/martoms/transferio/tree/a75a70f/openspec/changes/add-verified-text-transfer/specs) and [file scenarios](https://github.com/martoms/transferio/blob/a75a70f/openspec/changes/add-resumable-files/specs/file-transfer/spec.md). The web repo is a behavioral reference, not a build or runtime dependency. Match the behavior where practical, not the layout or protocol. This ledger distinguishes the intended behavior from evidence.
+Baseline: [web README and changelog at a75a70f](https://github.com/martoms/transferio/tree/a75a70f), the [pairing/text/accessibility scenarios](https://github.com/martoms/transferio/tree/a75a70f/openspec/changes/add-verified-text-transfer/specs) and [file scenarios](https://github.com/martoms/transferio/blob/a75a70f/openspec/changes/add-resumable-files/specs/file-transfer/spec.md). The following original Browser LAN ledger treats the web repo as a behavioral reference, not a build or runtime dependency. The separate Online workspace uses the current web app, while the new Direct offline workspace bundles a pinned build of the web application itself (see its section below). This ledger distinguishes the intended behavior from evidence.
 
 | Behavior | Web baseline | Windows and bundled phone page target / difference | Evidence |
 | --- | --- | --- | --- |
@@ -18,7 +18,7 @@ Baseline: [web README and changelog at a75a70f](https://github.com/martoms/trans
 
 [Trust setup and physical test card](pairing-gate.md) • [Feature completion](feature-workflow.md) • [Remaining browser parity](../openspec/changes/close-browser-parity-gaps/)
 
-Implementation and hosted testing may continue while no physical phone is available. Leave platform acceptance and release claims open until tested. An Android APK or native companion is outside the current browser-first effort.
+Implementation and hosted testing may continue while no physical phone is available. Leave platform acceptance and release claims open until tested. A separately packaged Android companion has its own implementation and acceptance evidence.
 
 
 ## Shared direct offline workspace
