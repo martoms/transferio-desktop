@@ -14,6 +14,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Check source and requested ref
         id: source
         shell: pwsh
@@ -22,9 +23,18 @@ jobs:
             throw 'Run the manual build on develop.'
           }
           if (-not (Test-Path 'src/Transferio.Desktop/Transferio.Desktop.csproj')) {
-            if ($env:GITHUB_EVENT_NAME -eq 'pull_request' -and $env:GITHUB_BASE_REF -eq 'main' -and $env:GITHUB_HEAD_REF -eq 'build/register-windows-workflow' -and -not (Test-Path 'src')) {
-              Write-Host 'Registration check only: product is not in the bootstrap PR.'
-              exit 0
+            # The default branch is currently contributor/CI scaffolding only.
+            # Never skip removal of a real app or addition of off-path product files.
+            if ($env:GITHUB_EVENT_NAME -eq 'pull_request' -and $env:GITHUB_BASE_REF -eq 'main' -and -not (Test-Path 'src')) {
+              $baseFiles = @(git ls-tree -r --name-only HEAD^1)
+              if ($LASTEXITCODE) { throw 'Could not inspect PR base.' }
+              $changed = @(git diff --name-only HEAD^1 HEAD)
+              if ($LASTEXITCODE) { throw 'Could not inspect PR changes.' }
+              $outsideScaffolding = @($changed | Where-Object { $_ -notmatch '^([.]github/|docs/|README[.]md$|LICENSE$|CONTRIBUTING[.]md$|SECURITY[.]md$|CODE_OF_CONDUCT[.]md$)' })
+              if (-not ($baseFiles -like 'src/*') -and $changed.Count -gt 0 -and $outsideScaffolding.Count -eq 0) {
+                Write-Host 'No Windows product exists in base or PR; checked scaffolding-only change.'
+                exit 0
+              }
             }
             throw 'Desktop project missing.'
           }

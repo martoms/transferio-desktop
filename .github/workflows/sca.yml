@@ -1,0 +1,95 @@
+name: Weekly SCA
+on:
+  schedule:
+    - cron: '37 2 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-sca
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Dependency audit (${{ matrix.branch }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [main, develop]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: controls
+          persist-credentials: false
+      - name: Check out the protected main source
+        if: matrix.branch == 'main'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: refs/heads/main
+          path: subject
+          persist-credentials: false
+      - name: Check out the protected develop source
+        if: matrix.branch == 'develop'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: refs/heads/develop
+          path: subject
+          persist-credentials: false
+      - name: Install checksum-verified OSV-Scanner
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 --output osv-scanner https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64
+          echo '57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f  osv-scanner' | sha256sum --check -
+          chmod +x osv-scanner
+      - name: Identify desktop source and the web revision bundled by Windows CI
+        id: inventory
+        working-directory: subject
+        shell: python
+        run: |
+          import os, re, subprocess
+          from pathlib import Path
+          projects = subprocess.check_output(["git", "ls-files", "*.csproj"]).decode().splitlines()
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("app=" + ("true" if projects else "false"), file=out)
+              if projects:
+                  workflow = Path(".github/workflows/windows.yml").read_text()
+                  pins = re.findall(r"^\s*TRANSFERIO_(?:OFFLINE_)?WEB_SOURCE:\s*([0-9a-f]{40})\s*$", workflow, re.M)
+                  if not pins or len(set(pins)) != 1:
+                      raise SystemExit("Check the Windows bundle revision before auditing it.")
+                  print("web_sha=" + pins[0], file=out)
+              else:
+                  print("No .csproj in this revision (the bootstrap main branch has no product yet).")
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: steps.inventory.outputs.app == 'true'
+        with:
+          repository: martoms/transferio
+          ref: ${{ steps.inventory.outputs.web_sha }}
+          path: bundled-web
+          persist-credentials: false
+      - name: Restore direct and transitive NuGet inventories, then audit with pinned web
+        if: steps.inventory.outputs.app == 'true'
+        working-directory: subject
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Restore only in a disposable container. Do not pass credentials or mount the workspace/.git.
+          mkdir -p "$RUNNER_TEMP/desktop-source"
+          git archive HEAD | tar -xf - -C "$RUNNER_TEMP/desktop-source"
+          docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+            -e HOME=/tmp -e DOTNET_CLI_HOME=/tmp -e NUGET_PACKAGES=/tmp/nuget -e DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+            -v "$RUNNER_TEMP/desktop-source:/source" -w /source \
+            mcr.microsoft.com/dotnet/sdk:10.0@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60 \
+            bash -euc 'mapfile -d "" projects < <(find . -type f -name "*.csproj" -print0);
+            test "${#projects[@]}" -gt 0;
+            for project in "${projects[@]}"; do dotnet restore "$project" --use-lock-file -p:EnableWindowsTargeting=true; done'
+          mapfile -d '' locks < <(find "$RUNNER_TEMP/desktop-source" -type f -name packages.lock.json -print0)
+          test "${#locks[@]}" -gt 0
+          inputs=(--lockfile=../bundled-web/pnpm-lock.yaml)
+          for lock in "${locks[@]}"; do inputs+=("--lockfile=$lock"); done
+          "$RUNNER_TEMP/osv-scanner" scan source "${inputs[@]}"
