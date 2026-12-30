@@ -25,3 +25,7 @@ The following describes the separate native Browser LAN workspace. Online and Of
 This is an unsigned development preview, not a tagged release. Confirm the repository, commit and ZIP checksum. If local policy blocks the app, stop rather than removing a protection. The GitHub-hosted Windows job exercises the extracted executable, trusted browser LAN journey, existing online interoperability and decoded offer/reply QR exchange with synthetic file/text transfers using the verified offline web bundle. It does not establish physical Android or iPhone acceptance, environment-specific firewall behavior or a clean machine's installed policies. Complete the [field checklist](docs/field-verification.md) with sample data before relying on it.
 
 Edit using VS Code or Visual Studio. See the [web feature comparison](docs/parity.md), [specifications](openspec/), and [pull request and Graphify workflow](docs/feature-workflow.md). MIT-licensed application code; bundled runtime and third-party notices ship with the build.
+
+## Contribute
+
+Start with [the contributor guide](CONTRIBUTING.md) to fork the repository, build the Windows app and open a pull request into `develop`. [Report a bug or request a feature](https://github.com/martoms/transferio-desktop/issues/new/choose) with sample data. For a suspected vulnerability, follow [the private disclosure process](SECURITY.md) instead.
