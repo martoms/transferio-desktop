@@ -1,0 +1,79 @@
+name: SAST
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sast-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  languages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.detect.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: detect
+        name: Select source languages present in the PR
+        shell: python
+        run: |
+          import json, os, subprocess
+          from pathlib import PurePosixPath
+          names = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
+          suffixes = {PurePosixPath(p).suffix.lower() for p in names}
+          langs = ["actions"]
+          if suffixes & {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"}:
+              langs.append("javascript-typescript")
+          if ".cs" in suffixes:
+              langs.append("csharp")
+          if ".java" in suffixes:
+              langs.append("java-kotlin")
+          if ".kt" in suffixes:
+              raise SystemExit("Kotlin source requires a traced Gradle build; configure it before merging.")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("matrix=" + json.dumps(langs), file=out)
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    needs: languages
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ${{ fromJSON(needs.languages.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          category: /language:${{ matrix.language }}
+
+  sast-gate:
+    name: SAST gate
+    if: always()
+    needs: [languages, codeql]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Require every selected scanner to finish successfully
+        env:
+          LANGUAGE_RESULT: ${{ needs.languages.result }}
+          ANALYSIS_RESULT: ${{ needs.codeql.result }}
+        run: test "$LANGUAGE_RESULT" = success && test "$ANALYSIS_RESULT" = success
