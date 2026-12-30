@@ -65,13 +65,19 @@ jobs:
                   print("web_sha=" + pins[0], file=out)
               else:
                   print("No .csproj in this revision (the bootstrap main branch has no product yet).")
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Read only the pinned public web lockfile
         if: steps.inventory.outputs.app == 'true'
-        with:
-          repository: martoms/transferio
-          ref: ${{ steps.inventory.outputs.web_sha }}
-          path: bundled-web
-          persist-credentials: false
+        shell: bash
+        env:
+          WEB_REVISION: ${{ steps.inventory.outputs.web_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$WEB_REVISION" =~ ^[0-9a-f]{40}$ ]]
+          mkdir -p bundled-web
+          curl --fail --silent --show-error --retry 3 --proto '=https' \
+            "https://raw.githubusercontent.com/martoms/transferio/${WEB_REVISION}/pnpm-lock.yaml" \
+            --output bundled-web/pnpm-lock.yaml
+          test -s bundled-web/pnpm-lock.yaml
       - name: Restore direct and transitive NuGet inventories, then audit with pinned web
         if: steps.inventory.outputs.app == 'true'
         working-directory: subject
