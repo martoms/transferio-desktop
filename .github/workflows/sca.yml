@@ -25,9 +25,18 @@ jobs:
         with:
           path: controls
           persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Check out the protected main source
+        if: matrix.branch == 'main'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ matrix.branch }}
+          ref: refs/heads/main
+          path: subject
+          persist-credentials: false
+      - name: Check out the protected develop source
+        if: matrix.branch == 'develop'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: refs/heads/develop
           path: subject
           persist-credentials: false
       - name: Install checksum-verified OSV-Scanner
@@ -63,22 +72,23 @@ jobs:
           ref: ${{ steps.inventory.outputs.web_sha }}
           path: bundled-web
           persist-credentials: false
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
-        if: steps.inventory.outputs.app == 'true'
-        with:
-          dotnet-version: '10.0.x'
       - name: Restore direct and transitive NuGet inventories, then audit with pinned web
         if: steps.inventory.outputs.app == 'true'
         working-directory: subject
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -d '' projects < <(git ls-files -z -- '*.csproj')
-          test "${#projects[@]}" -gt 0
-          for project in "${projects[@]}"; do
-            dotnet restore "$project" --use-lock-file -p:EnableWindowsTargeting=true
-          done
-          mapfile -d '' locks < <(find . -name packages.lock.json -print0)
+          # Restore only in a disposable container. Do not pass credentials or mount the workspace/.git.
+          mkdir -p "$RUNNER_TEMP/desktop-source"
+          git archive HEAD | tar -xf - -C "$RUNNER_TEMP/desktop-source"
+          docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+            -e HOME=/tmp -e DOTNET_CLI_HOME=/tmp -e NUGET_PACKAGES=/tmp/nuget -e DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+            -v "$RUNNER_TEMP/desktop-source:/source" -w /source \
+            mcr.microsoft.com/dotnet/sdk:10.0@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60 \
+            bash -euc 'mapfile -d "" projects < <(find . -type f -name "*.csproj" -print0);
+            test "${#projects[@]}" -gt 0;
+            for project in "${projects[@]}"; do dotnet restore "$project" --use-lock-file -p:EnableWindowsTargeting=true; done'
+          mapfile -d '' locks < <(find "$RUNNER_TEMP/desktop-source" -type f -name packages.lock.json -print0)
           test "${#locks[@]}" -gt 0
           inputs=(--lockfile=../bundled-web/pnpm-lock.yaml)
           for lock in "${locks[@]}"; do inputs+=("--lockfile=$lock"); done
