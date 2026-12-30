@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security concern privately
+    url: https://github.com/martoms/transferio-desktop/security/policy
+    about: Read the security policy before sharing details.
+  - name: Web, PWA or Android issues
+    url: https://github.com/martoms/transferio/issues
+    about: Report problems specific to the companion project here.
