@@ -10,3 +10,7 @@ The final command is the *feature-completion hook*. No post-commit or editor-sto
 Requirements for the completion step: a contributor-controlled clean clone, Git, GitHub CLI read access to the repository and its Actions runs, Node, and the exact Graphify version available on PATH. Specs can be validated locally with a contributor's own pinned OpenSpec or on GitHub. No global hooks, certificate installation or changes to firewall rules are needed.
 
 Generated graph and receipt are private to this clone under Git's private directory. The command prints the graph's local path. Its graph covers source only; read OpenSpec and the parity ledger for non-code requirements.
+
+## Production releases
+
+This feature-completion process applies to development and previews only. Every merge into production `main`, including hotfixes, follows the [production release checklist](production-release.md) and its [OpenSpec requirements](../openspec/specs/production-release/spec.md).

@@ -29,3 +29,7 @@ Edit using VS Code or Visual Studio. See the [web feature comparison](docs/parit
 ## Contribute
 
 Start with [the contributor guide](CONTRIBUTING.md) to fork the repository, build the Windows app and open a pull request into `develop`. [Report a bug or request a feature](https://github.com/martoms/transferio-desktop/issues/new/choose) with sample data. For a suspected vulnerability, follow [the private disclosure process](SECURITY.md) instead.
+
+## Production releases
+
+See the [release checklist](docs/production-release.md) for the first Windows production promotion and the version, changelog, tag and GitHub Release requirements for every production merge.

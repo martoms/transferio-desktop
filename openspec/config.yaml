@@ -4,6 +4,7 @@ context: |
   A fresh phone connects on one private local network without a prior site visit.
   No cloud, account, public signaling, or runtime CDN. Never transfer a user's content
   before verifying both peers. Physical phone acceptance is distinct from runner tests.
+  Production merges and hotfixes must follow openspec/specs/production-release/spec.md.
 rules:
   proposal:
     - Define shipped behavior, exclusions and any privacy impact.
@@ -11,3 +12,4 @@ rules:
     - Document observable success and failure cases and distinguish a CI check from physical evidence.
   tasks:
     - Verify the Windows build in a hosted runner; never publish session contents or private keys.
+    - For every main merge or production hotfix, include version bump, matching changelog, exact-commit verification and GitHub Release tasks. Do not release production from develop.

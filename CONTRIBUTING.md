@@ -37,3 +37,7 @@ dotnet run --project tests/Transferio.PairingChecks/Transferio.PairingChecks.csp
 Run the matching [file, history or trust checks](https://github.com/martoms/transferio-desktop/tree/develop/tests) when those behaviors change. With Node.js 24 available, `node --test tools/feature-complete.test.mjs` checks the feature-completion tooling. Record whether you used a real device or an automated browser. See [the Windows field checklist](https://github.com/martoms/transferio-desktop/blob/develop/docs/field-verification.md) and [maintainer workflow](https://github.com/martoms/transferio-desktop/blob/develop/docs/feature-workflow.md) for the full verification path.
 
 Follow the [code of conduct](CODE_OF_CONDUCT.md) and [security policy](SECURITY.md). Project code is [MIT licensed](LICENSE).
+
+## Production release policy
+
+Contributors continue to target `develop`. Maintainers must follow the [production release checklist](docs/production-release.md) for every merge into `main`, including hotfixes. A development preview is not a tagged production release.
