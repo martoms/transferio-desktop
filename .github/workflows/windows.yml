@@ -11,9 +11,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     env:
-      TRANSFERIO_WEB_SOURCE: 22b211ba0a18c4ce90b66a9465ca6ca5735d720b
+      TRANSFERIO_WEB_SOURCE: 702dfc102b35005016a1baa5e3cc96212778a6a4
       # Enable only by pinning a verified web commit with the shared offline route.
-      TRANSFERIO_OFFLINE_WEB_SOURCE: 22b211ba0a18c4ce90b66a9465ca6ca5735d720b
+      TRANSFERIO_OFFLINE_WEB_SOURCE: 702dfc102b35005016a1baa5e3cc96212778a6a4
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
